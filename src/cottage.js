@@ -1,0 +1,312 @@
+// "Years later": a sunlit cottage and its garden, an original design. A whitewashed room with timber beams, plank floor,
+// a stone hearth, a kitchen table set for two, a bookshelf, plants, and two wands on the south windowsill. Morning sun
+// (the shadow-casting light) pours through the south windows. The east door opens onto a walled garden: grass, a stone
+// path, an apple tree, a bench, and six flower beds to water. No magic here: an ordinary, real morning.
+// Same interface as library.js: colliders (XZ AABBs with a top height), bounds, spawns, update(t, dt), setMood().
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createProps, tileWall, tileFloor } from './props.js';
+
+const IN = { x0: -5, x1: 5, z0: -4, z1: 4, h: 3.2 };
+const GARDEN = { x0: -6.5, x1: 18, z0: -6.5, z1: 6.5 };
+
+function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+function canvasTex(w, h, draw, { repeat = [1, 1], srgb = true } = {}) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...repeat); t.anisotropy = 8;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+let _glow;
+function glow() {
+  if (_glow) return _glow;
+  _glow = canvasTex(128, 128, (g, w, h) => { const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.7)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
+  return _glow;
+}
+
+export function buildCottage(scene) {
+  const g = new THREE.Group(); scene.add(g);
+  const r = rng(9);
+  const props = createProps(g, { envIntensity: 0.7 });
+  const colliders = [];
+  const box = (w, h, d, mat, x, y, z, { cast = true, collide = false } = {}) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = cast; m.receiveShadow = true; g.add(m);
+    if (collide) colliders.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, y1: y + h / 2 });
+    return m;
+  };
+
+  // ---------------- materials
+  const plaster = new THREE.MeshStandardMaterial({ color: 0xd9ccb4, roughness: 0.95, map: canvasTex(256, 256, (c, w, h) => {
+    c.fillStyle = '#fff'; c.fillRect(0, 0, w, h); for (let i = 0; i < 500; i++) { c.fillStyle = `rgba(150,130,100,${r() * 0.025})`; c.beginPath(); c.arc(r() * w, r() * h, 4 + r() * 14, 0, 7); c.fill(); }
+  }, { repeat: [3, 1] }) });
+  const planks = new THREE.MeshStandardMaterial({ roughness: 0.7, map: canvasTex(512, 512, (c, w, h) => {
+    for (let i = 0; i < 8; i++) { const v = 110 + r() * 40; c.fillStyle = `rgb(${v + 40},${v + 8},${v - 30})`; c.fillRect(0, i * h / 8, w, h / 8); c.fillStyle = 'rgba(40,20,8,0.6)'; c.fillRect(0, i * h / 8, w, 3);
+      for (let k = 0; k < 40; k++) { c.strokeStyle = `rgba(60,30,10,${r() * 0.15})`; c.beginPath(); const y = i * h / 8 + r() * h / 8; c.moveTo(0, y); c.lineTo(w, y + (r() - 0.5) * 6); c.stroke(); }
+      c.fillStyle = 'rgba(40,20,8,0.5)'; c.fillRect(r() * w, i * h / 8, 3, h / 8); }
+  }, { repeat: [2.5, 2] }) });
+  const oak = new THREE.MeshStandardMaterial({ color: 0x7a5232, roughness: 0.6 });
+  const darkOak = new THREE.MeshStandardMaterial({ color: 0x4a2f1c, roughness: 0.7 });
+  const stone = new THREE.MeshStandardMaterial({ color: 0x9a9184, roughness: 0.9, map: canvasTex(256, 256, (c, w, h) => {
+    c.fillStyle = '#b8ae9e'; c.fillRect(0, 0, w, h);
+    for (let y = 0; y < 6; y++) for (let x = 0; x < 5; x++) { const v = 140 + r() * 50; c.fillStyle = `rgb(${v},${v - 6},${v - 16})`; c.beginPath(); c.ellipse(x * w / 5 + (y % 2) * 25 + 25, y * h / 6 + 21, 22 + r() * 6, 17 + r() * 4, r(), 0, 7); c.fill(); }
+  }, { repeat: [2, 1] }) });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x6b4a33, roughness: 0.9, map: canvasTex(256, 256, (c, w, h) => {
+    c.fillStyle = '#7a5238'; c.fillRect(0, 0, w, h); for (let y = 0; y < 16; y++) for (let x = 0; x < 8; x++) { const v = 90 + r() * 40; c.fillStyle = `rgb(${v + 20},${v - 10},${v - 30})`; c.fillRect(x * 32 + (y % 2) * 16, y * 16, 30, 14); }
+  }, { repeat: [4, 4] }) });
+  const grassTex = canvasTex(512, 512, (c, w, h) => {
+    c.fillStyle = '#5f8a3a'; c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 9000; i++) { const v = r(); c.fillStyle = `rgba(${60 + v * 70},${110 + v * 70},${30 + v * 30},0.5)`; c.fillRect(r() * w, r() * h, 1.5, 3 + r() * 5); }
+  }, { repeat: [12, 12] });
+  const grass = new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.95 });
+
+  // ---------------- ground, floor, walls (door gap east, window gaps south)
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), grass); ground.rotation.x = -Math.PI / 2; ground.position.set(6, -0.01, 0); ground.receiveShadow = true; g.add(ground);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(IN.x1 - IN.x0, IN.z1 - IN.z0), planks); floor.rotation.x = -Math.PI / 2; floor.position.y = 0.005; floor.receiveShadow = true; g.add(floor);
+  const t = 0.3, H = IN.h;
+  box(IN.x1 - IN.x0 + 2 * t, H, t, plaster, 0, H / 2, IN.z0 - t / 2, { collide: true });          // north (hearth)
+  box(t, H, IN.z1 - IN.z0, plaster, IN.x0 - t / 2, H / 2, 0, { collide: true });                    // west
+  // east wall with a door gap z -0.7..0.7, h 2.25
+  box(t, H, 3.3, plaster, IN.x1 + t / 2, H / 2, -2.35, { collide: true }); box(t, H, 3.3, plaster, IN.x1 + t / 2, H / 2, 2.35, { collide: true });
+  box(t, H - 2.25, 1.4, plaster, IN.x1 + t / 2, (H + 2.25) / 2, 0);
+  const doorFrame = new THREE.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.6 });
+  for (const z of [-0.74, 0.74]) box(0.36, 2.3, 0.08, doorFrame, IN.x1 + t / 2, 1.15, z);
+  const door = box(0.06, 2.2, 1.35, oak, IN.x1 + 0.2, 1.1, -1.4); door.rotation.y = -1.2; door.position.set(IN.x1 + 0.75, 1.1, -1.3);
+  // plank door model (its width runs along X), swung open the same way
+  props.place('cottage_door', new THREE.Vector3(IN.x1 + 0.75, 0, -1.3), { rotY: -1.2 + Math.PI / 2, fit: { w: 1.4, h: 2.3, d: 0.12 }, fallback: door });
+  // south wall with two big windows (x -2.8..-1.0 and 1.0..2.8), sill 0.9, top 2.4
+  const zS = IN.z1 + t / 2, sill = 0.9, top = 2.4, wins = [[-2.8, -1.0], [1.0, 2.8]];
+  box(IN.x1 - IN.x0 + 2 * t, sill, t, plaster, 0, sill / 2, zS, { collide: true });
+  box(IN.x1 - IN.x0 + 2 * t, H - top, t, plaster, 0, (H + top) / 2, zS);
+  const edges = [IN.x0 - t, ...wins.flat(), IN.x1 + t];
+  for (let i = 0; i < edges.length; i += 2) box(edges[i + 1] - edges[i], top - sill, t, plaster, (edges[i] + edges[i + 1]) / 2, (sill + top) / 2, zS);
+  colliders.push({ x0: IN.x0, x1: IN.x1, z0: IN.z1 - 0.05, z1: IN.z1 + 0.4, y1: H });
+  // 3D-generated oak boards and plaster-and-timber walls over the room's inner faces (boxes stay as backing/colliders)
+  tileFloor(props, 'surf_cottage_floor', { x0: IN.x0, x1: IN.x1, z0: IN.z0, z1: IN.z1, y: 0.02, thick: 0.03, overlap: 0.32 });   // the plank plane stays as backing
+  const cw = (x0, z0, x1, z1, inward, opts = {}) => tileWall(props, 'surf_cottage_wall', { x0, z0, x1, z1, inward, h: H, rows: 1, ...opts });
+  cw(IN.x0, IN.z0, IN.x1, IN.z0, { x: 0, z: 1 });                                 // north (the hearth stands in front)
+  cw(IN.x0, IN.z1, IN.x0, IN.z0, { x: 1, z: 0 });                                 // west
+  cw(IN.x1, IN.z0, IN.x1, -0.74, { x: -1, z: 0 }); cw(IN.x1, 0.74, IN.x1, IN.z1, { x: -1, z: 0 });   // east, around the door
+  for (const [a, b] of [[IN.x0, wins[0][0]], [wins[0][1], wins[1][0]], [wins[1][1], IN.x1]]) cw(b, IN.z1, a, IN.z1, { x: 0, z: -1 }, { piece: b - a });   // south piers
+  for (const [a, b] of wins) { cw(b, IN.z1, a, IN.z1, { x: 0, z: -1 }, { h: sill, piece: b - a }); cw(b, IN.z1, a, IN.z1, { x: 0, z: -1 }, { h: H - top, y0: top, piece: b - a }); }
+  // the same timbered plaster on the outside faces (the house is seen from the whole garden)
+  { const X0 = IN.x0 - t, X1 = IN.x1 + t, Z0 = IN.z0 - t, Z1 = IN.z1 + t;
+    cw(X1, Z0, X0, Z0, { x: 0, z: -1 });                                                  // north
+    cw(X0, Z0, X0, Z1, { x: -1, z: 0 });                                                  // west
+    cw(X1, Z0, X1, -0.74, { x: 1, z: 0 }); cw(X1, 0.74, X1, Z1, { x: 1, z: 0 });          // east, around the door
+    cw(X1, 0.74, X1, -0.74, { x: 1, z: 0 }, { h: H - 2.3, y0: 2.3, piece: 1.48 });       // over the door
+    for (const [a, b] of [[X0, wins[0][0]], [wins[0][1], wins[1][0]], [wins[1][1], X1]]) cw(a, Z1, b, Z1, { x: 0, z: 1 }, { piece: b - a });   // south piers
+    for (const [a, b] of wins) { cw(a, Z1, b, Z1, { x: 0, z: 1 }, { h: sill, piece: b - a }); cw(a, Z1, b, Z1, { x: 0, z: 1 }, { h: H - top, y0: top, piece: b - a }); } }
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0xe8e0cc, roughness: 0.6 });
+  for (const [a, b] of wins) {
+    const cx = (a + b) / 2, w = b - a;
+    const wparts = [box(w + 0.2, 0.06, 0.42, oak, cx, sill + 0.03, IN.z1 - 0.06)];                  // wooden sill
+    for (const dx of [-w / 2, 0, w / 2]) wparts.push(box(0.05, top - sill, 0.06, frameMat, cx + dx, (sill + top) / 2, IN.z1 + 0.02, { cast: false }));
+    wparts.push(box(w, 0.05, 0.06, frameMat, cx, (sill + top) / 2 + 0.2, IN.z1 + 0.02, { cast: false }));
+    // casement window model (oak frame, sill, small panes) in the opening, facing the room
+    props.place('cottage_window', new THREE.Vector3(cx, sill - 0.04, IN.z1 + 0.04), { rotY: Math.PI, fit: { w: w + 0.12, h: top - sill + 0.08, d: 0.24 }, castShadow: false, fallback: wparts });
+  }
+  // roof: a pitched slate roof over the room, gable ends
+  const roofW = IN.x1 - IN.x0 + 1.2, roofD = (IN.z1 - IN.z0) / 2 + 0.7, pitch = 0.62;
+  const roofParts = [];
+  for (const s of [-1, 1]) {
+    const p = new THREE.Mesh(new THREE.BoxGeometry(roofW, 0.12, roofD / Math.cos(pitch)), roofMat);
+    p.position.set(0, H + Math.tan(pitch) * roofD / 2, s * roofD / 2); p.rotation.x = s * pitch; p.castShadow = true; p.receiveShadow = true; g.add(p); roofParts.push(p);
+  }
+  for (const x of [IN.x0 - t / 2, IN.x1 + t / 2]) {
+    const sh = new THREE.Shape(); sh.moveTo(-roofD + 0.7, 0); sh.lineTo(roofD - 0.7, 0); sh.lineTo(0, Math.tan(pitch) * (roofD - 0.7)); sh.closePath();
+    const gable = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: t, bevelEnabled: false }), plaster); gable.rotation.y = Math.PI / 2; gable.position.set(x - t / 2, H, 0); gable.castShadow = true; g.add(gable); roofParts.push(gable);
+  }
+  // the clay-tile roof model (ridge along X, plaster gable ends) over the whole house
+  props.place('cottage_roof', new THREE.Vector3(0, H - 0.12, 0), { fit: { w: roofW + 0.5, d: 2 * roofD + 0.3, h: Math.tan(pitch) * roofD + 0.35 }, fallback: roofParts });
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(IN.x1 - IN.x0, IN.z1 - IN.z0), plaster); ceil.rotation.x = Math.PI / 2; ceil.position.y = H - 0.01; g.add(ceil);
+  for (let x = -4; x <= 4; x += 2) {
+    const b = box(0.18, 0.22, IN.z1 - IN.z0, darkOak, x, H - 0.11, 0, { cast: false });
+    const len = IN.z1 - IN.z0, n = Math.max(1, Math.round(len / 3));   // hewn oak beam model in ~3 m lengths (its long axis is Z)
+    for (let i = 0; i < n; i++) props.place('cottage_beam', new THREE.Vector3(x, H - 0.22, IN.z0 + (i + 0.5) * len / n), { rotY: i % 2 ? Math.PI : 0, fit: { w: 0.18, h: 0.22, d: len / n + 0.02 }, castShadow: false, fallback: b });
+  }
+  const chimney = box(1.2, 2.2, 0.9, stone, 0, H + 1.6, IN.z0 - 0.15);
+  props.place('cottage_chimney', new THREE.Vector3(0, H + 0.5, IN.z0 - 0.15), { fit: { w: 1.2, h: 2.4, d: 0.9 }, fallback: chimney });
+
+  // ---------------- hearth with a low fire
+  const hearth = [box(2.2, 1.5, 0.9, stone, 0, 0.75, IN.z0 + 0.45, { collide: true }), box(2.5, 0.12, 0.75, oak, 0, 1.56, IN.z0 + 0.32)];
+  const fireHole = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.75, 0.1), new THREE.MeshBasicMaterial({ color: 0x120804 })); fireHole.position.set(0, 0.45, IN.z0 + 0.61); g.add(fireHole); hearth.push(fireHole);
+  const flames = [];
+  for (let i = 0; i < 5; i++) { const f = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(), color: i % 2 ? 0xffa040 : 0xffd080, blending: THREE.AdditiveBlending, depthWrite: false })); f.position.set(-0.3 + i * 0.15, 0.25, IN.z0 + 0.68); f.scale.set(0.22, 0.4, 1); g.add(f); flames.push(f); }
+  // fieldstone fireplace model (firebox, oak mantel, hearth slab): back against the north wall; the fire sits inside its firebox
+  props.place('cottage_fireplace', new THREE.Vector3(0, 0, IN.z0 + 0.62), { fit: { w: 2.4, h: 1.62, d: 0.75 }, fallback: hearth, onLoad: () => { for (const f of flames) f.position.z = IN.z0 + 0.62; fire.position.z = IN.z0 + 1.1; } });
+  const fire = new THREE.PointLight(0xff9a40, 2.5, 6, 2); fire.position.set(0, 0.6, IN.z0 + 1.0); g.add(fire);
+
+  // ---------------- kitchen table set for two, chairs, bookshelf, rug, plants
+  const tx = -0.6, tz = -0.6;
+  const tparts = [box(1.9, 0.06, 1.0, oak, tx, 0.76, tz, { collide: true })];
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) tparts.push(box(0.08, 0.76, 0.08, darkOak, tx + sx * 0.85, 0.38, tz + sz * 0.42));
+  // the round pine table model (a round top reads as homelier than the long stand-in)
+  props.place('cottage_table', new THREE.Vector3(tx, 0, tz), { fit: { h: 0.79 }, fallback: tparts });
+  for (const sx of [-1, 1]) {
+    const cparts = [box(0.45, 0.05, 0.45, oak, tx + sx * 1.25, 0.46, tz, { collide: true })];
+    cparts.push(box(0.05, 0.55, 0.45, oak, tx + sx * 1.45, 0.75, tz));
+    for (const a of [-0.18, 0.18]) for (const b of [-0.18, 0.18]) cparts.push(box(0.04, 0.46, 0.04, darkOak, tx + sx * 1.25 + a, 0.23, tz + b));
+    props.place('library_chair', new THREE.Vector3(tx + sx * 1.05, 0, tz), { rotY: -sx * Math.PI / 2, fit: { h: 1.05 }, fallback: cparts });
+  }
+  // an armchair by the hearth, on the rug side
+  props.place('cottage_armchair', new THREE.Vector3(2.4, 0, -2.2), { rotY: -2.4 + Math.PI, fit: { h: 0.95 } });   // (this model's front is -Z)
+  colliders.push({ x0: 1.9, x1: 2.9, z0: -2.7, z1: -1.7, y1: 0.5 });
+  const mugMat = [new THREE.MeshStandardMaterial({ color: 0xa83a2e, roughness: 0.4 }), new THREE.MeshStandardMaterial({ color: 0x2e6b4a, roughness: 0.4 })];
+  const TOP = 0.79;   // table-top height
+  const mugs = [];   // the two mugs of tea on the table (groups, so the story can pick them up)
+  for (const [i, dx] of [[0, -0.45], [1, 0.45]]) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.1, 16), mugMat[i]); m.position.set(tx + dx, 0.84, tz + 0.1); m.castShadow = true; g.add(m);
+    mugs.push(props.place('cottage_mug', new THREE.Vector3(tx + dx, TOP, tz + 0.1), { rotY: dx > 0 ? 2.6 : 0.5, fit: { h: 0.11 }, fallback: m, instanced: false }));
+  }
+  const bread = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 10), new THREE.MeshStandardMaterial({ color: 0xc88a45, roughness: 0.8 })); bread.scale.set(1.5, 0.7, 1); bread.position.set(tx, 0.83, tz - 0.15); bread.castShadow = true; g.add(bread);
+  props.place('cottage_bread', new THREE.Vector3(tx, TOP, tz - 0.12), { rotY: 0.3, fit: { w: 0.36 }, fallback: bread });
+  const vase = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.2, 14), new THREE.MeshStandardMaterial({ color: 0x6b8fb8, roughness: 0.3 })); vase.position.set(tx + 0.1, 0.89, tz - 0.3); g.add(vase);
+  const bouquet = [vase];
+  for (let i = 0; i < 5; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshStandardMaterial({ color: [0xffd34d, 0xff8fb0, 0xffffff][i % 3] })); b.position.set(tx + 0.1 + (r() - 0.5) * 0.12, 1.04 + r() * 0.06, tz - 0.3 + (r() - 0.5) * 0.12); g.add(b); bouquet.push(b); }
+  props.place('cottage_vase_flowers', new THREE.Vector3(tx + 0.25, TOP, tz - 0.32), { rotY: 0.8, fit: { h: 0.45 }, fallback: bouquet });
+  // bookshelf on the west wall (the model faces +Z, so turned to face the room, +X)
+  const shelf = [box(0.4, 2.0, 1.6, darkOak, IN.x0 + 0.2, 1.0, 1.6, { collide: true })];
+  const bc = [0x7a2a22, 0x2a4a36, 0x2b3a5a, 0x8a6b3a, 0x5a2a44];
+  for (let s = 0; s < 4; s++) { let pz = 0.9; while (pz < 2.25) { const bw = 0.04 + r() * 0.05, bh = 0.22 + r() * 0.12; const b = new THREE.Mesh(new THREE.BoxGeometry(0.22, bh, bw), new THREE.MeshStandardMaterial({ color: bc[Math.floor(r() * bc.length)], roughness: 0.7 })); b.position.set(IN.x0 + 0.25, 0.2 + s * 0.48 + bh / 2, pz + bw / 2); b.castShadow = true; g.add(b); shelf.push(b); pz += bw + 0.005; } }
+  props.place('cottage_bookshelf', new THREE.Vector3(IN.x0 + 0.22, 0, 1.6), { rotY: Math.PI / 2, fit: { w: 1.6, h: 2.0, d: 0.4 }, fallback: shelf });
+  const rug = new THREE.Mesh(new THREE.CircleGeometry(1.4, 48), new THREE.MeshStandardMaterial({ roughness: 0.95, map: canvasTex(256, 256, (c, w, h) => {
+    for (let i = 0; i < 8; i++) { c.fillStyle = ['#b8553a', '#e8c88a', '#5a7a4a', '#e8c88a'][i % 4]; c.beginPath(); c.arc(128, 128, 128 - i * 15, 0, 7); c.fill(); }
+  }) }));
+  rug.rotation.x = -Math.PI / 2; rug.position.set(1.8, 0.03, 1.2); rug.receiveShadow = true; g.add(rug);
+  props.place('cottage_rug', new THREE.Vector3(1.8, 0.038, 1.2), { rotY: 0.4, fit: { w: 2.8, d: 2.8, h: 0.02 }, castShadow: false, fallback: rug });   // above the 3D floorboards (tops at 0.02)
+  const potMat = new THREE.MeshStandardMaterial({ color: 0xb5643a, roughness: 0.8 }), leaf = new THREE.MeshStandardMaterial({ color: 0x4f8a3a, roughness: 0.8 });
+  const plant = (x, y, z, s = 1) => {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.12 * s, 0.09 * s, 0.2 * s, 14), potMat); p.position.set(x, y + 0.1 * s, z); p.castShadow = true; g.add(p);
+    const parts = [p];
+    for (let i = 0; i < 7; i++) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.09 * s, 10, 8), leaf); l.position.set(x + (r() - 0.5) * 0.2 * s, y + (0.25 + r() * 0.25) * s, z + (r() - 0.5) * 0.2 * s); l.scale.y = 1.4; l.castShadow = true; g.add(l); parts.push(l); }
+    props.place('cottage_potted_plant', new THREE.Vector3(x, y, z), { rotY: r() * 6.28, fit: { h: 0.6 * s }, fallback: parts });
+  };
+  plant(-4.4, 0, -3.4, 2); plant(4.4, 0, 3.4, 1.8); plant(2.5, sill + 0.06, IN.z1 - 0.06, 0.9); plant(1.4, sill + 0.06, IN.z1 - 0.06, 0.7);
+
+  // ---------------- the two wands on the west window's sill
+  const wandProps = [];
+  for (const [i, dx] of [[0, -0.08], [1, 0.08]]) {
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.009, 0.33, 10), new THREE.MeshStandardMaterial({ color: i ? 0x1c1410 : 0x3b2416, roughness: 0.45 }));
+    w.rotation.z = Math.PI / 2; w.rotation.y = 0.15 * (i ? -1 : 1); w.position.set(-1.9 + dx, sill + 0.075, IN.z1 - 0.1 + dx * 0.5); w.castShadow = true; g.add(w); wandProps.push(w);
+  }
+
+
+  // ---------------- garden: low stone wall, path, apple tree, bench, flower beds
+  const wallH = 0.7;
+  const gw = (x0, z0, x1, z1) => {
+    const w = Math.abs(x1 - x0) || 0.4, d = Math.abs(z1 - z0) || 0.4; box(w, wallH, d, stone, (x0 + x1) / 2, wallH / 2, (z0 + z1) / 2, { collide: true });
+    // dry-stone wall pieces (art/props/surf_garden_wall.glb, ~3 m long, both faces stone) along the run
+    const len = Math.max(w, d), n = Math.max(1, Math.round(len / 3)), along = w >= d;
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n, p = new THREE.Vector3(along ? x0 + (x1 - x0) * t : x0, 0, along ? z0 : z0 + (z1 - z0) * t);
+      props.place('surf_garden_wall', p, { rotY: along ? 0 : Math.PI / 2, fit: { w: len / n + 0.05, h: wallH + 0.08, d: 0.5 } });
+    }
+  };
+  gw(GARDEN.x0, GARDEN.z0, GARDEN.x1, GARDEN.z0); gw(GARDEN.x0, GARDEN.z1, GARDEN.x1, GARDEN.z1); gw(GARDEN.x1, GARDEN.z0, GARDEN.x1, GARDEN.z1); gw(GARDEN.x0, GARDEN.z0, GARDEN.x0, GARDEN.z1);
+  const pathMat = new THREE.MeshStandardMaterial({ color: 0xb9ae9a, roughness: 0.9 });
+  for (let i = 0; i < 9; i++) {
+    const rad = 0.32 + r() * 0.08, s = new THREE.Mesh(new THREE.CylinderGeometry(rad, 0.34, 0.05, 12), pathMat); s.position.set(5.6 + i * 0.75, 0.02, (r() - 0.5) * 0.3); s.receiveShadow = true; g.add(s);
+    props.place('cottage_stepping_stone', s.position.clone().setY(0), { rotY: r() * 6.28, fit: { w: rad * 2.1, d: rad * 2.1, h: 0.06 }, castShadow: false, fallback: s });
+  }
+  // apple tree
+  const treeParts = [];
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 2.6, 12), new THREE.MeshStandardMaterial({ color: 0x5a4030, roughness: 0.9 }));
+  trunk.position.set(14, 1.3, -3.2); trunk.castShadow = true; g.add(trunk); treeParts.push(trunk); colliders.push({ x0: 13.7, x1: 14.3, z0: -3.5, z1: -2.9, y1: 2.6 });
+  const canopy = new THREE.MeshStandardMaterial({ color: 0x4f8a3a, roughness: 0.85 });
+  for (let i = 0; i < 9; i++) { const c = new THREE.Mesh(new THREE.SphereGeometry(0.8 + r() * 0.4, 16, 12), canopy); c.position.set(14 + (r() - 0.5) * 2, 3.0 + r() * 1.0, -3.2 + (r() - 0.5) * 2); c.castShadow = true; g.add(c); treeParts.push(c); }
+  const apple = new THREE.MeshStandardMaterial({ color: 0xc0302a, roughness: 0.4 });
+  for (let i = 0; i < 18; i++) { const a = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), apple); const ang = r() * 7, rr = 1.1 + r() * 0.4; a.position.set(14 + Math.cos(ang) * rr, 2.6 + r() * 1.2, -3.2 + Math.sin(ang) * rr); g.add(a); treeParts.push(a); }
+  props.place('cottage_tree', new THREE.Vector3(14, 0, -3.2), { rotY: 0.6, fit: { h: 4.6 }, fallback: treeParts });
+  // bench
+  const benchParts = [box(1.6, 0.06, 0.45, oak, 11, 0.45, 4.6, { collide: true }), box(1.6, 0.4, 0.05, oak, 11, 0.7, 4.85)];
+  for (const dx of [-0.7, 0.7]) benchParts.push(box(0.07, 0.45, 0.4, darkOak, 11 + dx, 0.22, 4.6));
+  props.place('cottage_bench', new THREE.Vector3(11, 0, 4.65), { rotY: Math.PI, fit: { w: 1.7 }, fallback: benchParts });
+
+  // flower beds: real cottage-garden flowers (art/props/garden_flowers.glb) in round beds. Watering one darkens the
+  // soil (a wet patch fading in) and the flowers lift a little.
+  const beds = [];
+  const centre = new THREE.Vector3(11, 0, 0);
+  const wetMat = () => new THREE.MeshStandardMaterial({ color: 0x1e140c, roughness: 0.35, transparent: true, opacity: 0, depthWrite: false });
+  for (let i = 0; i < 6; i++) {
+    const ang = -Math.PI * 0.8 + i * (Math.PI * 1.6 / 5), pos = centre.clone().add(new THREE.Vector3(Math.cos(ang) * 3.2, 0, Math.sin(ang) * 3.2));
+    const f = new THREE.Group(); f.position.copy(pos); g.add(f);
+    const bed = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.6, 0.12, 20), new THREE.MeshStandardMaterial({ color: 0x4a3020, roughness: 1 })); bed.position.y = 0.06; bed.receiveShadow = true; f.add(bed);
+    props.place('cottage_flower_bed', pos.clone(), { rotY: r() * 6.28, fit: { w: 1.25, d: 1.25, h: 0.16 }, castShadow: false, fallback: bed });
+    const wet = new THREE.Mesh(new THREE.CircleGeometry(0.56, 32), wetMat()); wet.rotation.x = -Math.PI / 2; wet.position.y = 0.165; f.add(wet);
+    const plants = new THREE.Group(); f.add(plants);
+    props.place('garden_flowers', new THREE.Vector3(0, 0.12, 0), { rotY: r() * 6.28, fit: { h: 0.75 + r() * 0.2 }, instanced: false, onLoad: (grp) => { plants.add(grp); } });
+    beds.push({ g: f, pos, wet, plants, watered: 0, water: 0, by: null });
+    colliders.push({ x0: pos.x - 0.5, x1: pos.x + 0.5, z0: pos.z - 0.5, z1: pos.z + 0.5, y1: 0.12 });
+  }
+  // a watering can by the door for Harry (Draco brings her own), a teapot on the table
+  const canSpot = new THREE.Vector3(IN.x1 + 1.1, 0, -1.9);
+  const canProp = props.place('watering_can', canSpot, { rotY: 2.2, fit: { h: 0.42 }, instanced: false });
+  props.place('teapot', new THREE.Vector3(tx - 0.35, TOP, tz - 0.05), { rotY: 0.9, fit: { h: 0.18 } });
+  // models loaded for the hands (cloned on demand): mugs, watering cans
+  const handCache = {};
+  const handProp = (name, h) => (handCache[name] ??= new GLTFLoader().loadAsync(`art/props/${name}.glb`).catch(() => null)).then(gl => {
+    if (!gl) return null;
+    const o = gl.scene.clone(true); const box = new THREE.Box3().setFromObject(o); const s = h / Math.max(1e-3, box.max.y - box.min.y);
+    o.scale.setScalar(s); o.traverse(m => { if (m.isMesh) { m.castShadow = true; m.material = m.material.clone(); m.material.envMapIntensity = 0.7; } });
+    const w = new THREE.Group(); w.add(o); return w;
+  });
+  // ---------------- sky dome + morning light
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(60, 32, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { uTop: { value: new THREE.Color(0x6fa8e6) }, uHorizon: { value: new THREE.Color(0xffe2b8) } },
+    vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader: 'uniform vec3 uTop; uniform vec3 uHorizon; varying vec3 vP; void main(){ float h = clamp(normalize(vP).y, 0.0, 1.0); gl_FragColor = vec4(mix(uHorizon, uTop, pow(h, 0.6)), 1.0); }',
+  }));
+  sky.position.set(6, 0, 0); g.add(sky);
+  for (let i = 0; i < 6; i++) {   // soft hills on the horizon
+    const hill = new THREE.Mesh(new THREE.SphereGeometry(12 + r() * 8, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x7fa06a, roughness: 1 }));
+    const a = i / 6 * Math.PI * 2; hill.position.set(6 + Math.cos(a) * 45, -6, Math.sin(a) * 45); hill.scale.y = 0.6; g.add(hill);
+  }
+  const sun = new THREE.DirectionalLight(0xffe2b0, 4.2);
+  sun.position.set(10, 11, 16); sun.target.position.set(2, 0, 0); sun.castShadow = true;
+  sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
+  Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 14, bottom: -14, near: 1, far: 60 });
+  g.add(sun, sun.target);
+  const hemi = new THREE.HemisphereLight(0xbfd8ff, 0x6a7a4a, 0.7); g.add(hemi);
+  const indoorFill = new THREE.PointLight(0xffe8c8, 1.1, 9, 2); indoorFill.position.set(0, 2.6, 0.5); g.add(indoorFill);
+  // sun shafts through the two south windows
+  const shaftMat = new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    map: canvasTex(64, 256, (c, w, h) => { const gr = c.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = gr; c.fillRect(0, 0, w, h); }, { srgb: false }) });
+  for (const [a, b] of wins) { const s = new THREE.Mesh(new THREE.PlaneGeometry(b - a, 3.2), shaftMat); s.position.set((a + b) / 2 - 0.4, 1.2, IN.z1 - 1.0); s.rotation.set(0.95, -0.35, 0); g.add(s); }
+  scene.fog = new THREE.Fog(0xf2dcc0, 30, 90);
+  scene.background = new THREE.Color(0xf2dcc0);
+
+  // dust in the sunbeams + garden pollen
+  const N = 900, pos = new Float32Array(N * 3), seed = new Float32Array(N);
+  for (let i = 0; i < N; i++) { const inside = i < 400; pos[i * 3] = inside ? -4.5 + r() * 9 : 5 + r() * 13; pos[i * 3 + 1] = r() * 3; pos[i * 3 + 2] = inside ? -3.5 + r() * 7 : -6 + r() * 12; seed[i] = r(); }
+  const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); dg.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
+  const motes = new THREE.Points(dg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: { value: 0 } },
+    vertexShader: `attribute float seed; uniform float uTime; varying float vA; void main(){ vec3 p = position; p.x += sin(uTime*0.2+seed*30.)*0.3; p.y += sin(uTime*0.15+seed*20.)*0.25; p.z += cos(uTime*0.17+seed*25.)*0.3;
+      vA = 0.25 + 0.5*fract(seed*7.); vec4 mv = modelViewMatrix*vec4(p,1.); gl_PointSize = (1.5+2.*seed)*(300./-mv.z)*0.02; gl_Position = projectionMatrix*mv; }`,
+    fragmentShader: 'varying float vA; void main(){ float d = length(gl_PointCoord-0.5); if(d>0.5) discard; gl_FragColor = vec4(1.0,0.93,0.75, vA*(1.0-d*2.0)); }' }));
+  g.add(motes);
+
+  console.info(`[cottage] ${colliders.length} colliders, ${beds.length} flower beds`);
+  return {
+    kind: 'cottage', colliders, beds, wandProps, mugs, canSpot, canProp, handProp,
+    bench: { pos: new THREE.Vector3(11, 0, 4.65), rotY: Math.PI },   // seat centre on the floor, facing -Z
+    bounds: { x0: GARDEN.x0 + 0.4, x1: GARDEN.x1 - 0.4, z0: GARDEN.z0 + 0.4, z1: GARDEN.z1 - 0.4 },
+    spawn: new THREE.Vector3(-0.6, 0, 1.6), dracoSpawn: new THREE.Vector3(10.2, 0, 0.6),
+    sillPos: new THREE.Vector3(-1.9, 0, IN.z1 - 0.6), gardenCentre: centre,
+    wispSpots: [], tables: [],
+    setMood() {},
+    // keep the orbit camera on the player's side of the cottage walls
+    clampCamera(cam, player) {
+      const inside = p => p.x > IN.x0 && p.x < IN.x1 && p.z > IN.z0 && p.z < IN.z1;
+      if (inside(player)) { cam.x = THREE.MathUtils.clamp(cam.x, IN.x0 + 0.25, IN.x1 - 0.25); cam.z = THREE.MathUtils.clamp(cam.z, IN.z0 + 0.25, IN.z1 - 0.25); cam.y = Math.min(cam.y, IN.h - 0.25); }
+      else if (inside(cam) || (cam.x < IN.x1 + 0.4 && cam.z > IN.z0 - 0.4 && cam.z < IN.z1 + 0.4)) cam.x = Math.max(cam.x, IN.x1 + 0.5);
+    },
+    update(time, dt = 1 / 60) {
+      for (let i = 0; i < flames.length; i++) { const k = 0.8 + 0.2 * Math.sin(time * 11 + i * 2) * Math.sin(time * 4.3 + i); flames[i].scale.set(0.22 * k, 0.4 * (0.85 + 0.3 * k), 1); }
+      fire.intensity = 2.2 + 0.5 * Math.sin(time * 9) * Math.sin(time * 3.3);
+
+      motes.material.uniforms.uTime.value = time;
+      // watered beds: the wet patch fades in, the flowers straighten up a touch and sway in the breeze
+      for (const b of beds) { b.water += ((b.watered ? 1 : 0) - b.water) * (1 - Math.exp(-dt * 0.8)); b.wet.material.opacity = 0.55 * b.water; b.plants.scale.y = 0.94 + 0.06 * b.water; b.plants.rotation.z = Math.sin(time * 1.3 + b.pos.z) * 0.025; }
+    },
+  };
+}
