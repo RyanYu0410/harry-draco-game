@@ -2,7 +2,7 @@
 
 A small browser game (three.js): a school cloister at sunset, a midnight lesson in the library, a shadow wyrm to defeat together, and a quiet morning at a cottage years later.
 
-**Play:** PLAY_URL (desktop browser; the character models are large, so the first load takes a while)
+**Play:** https://ryanyu0410.github.io/harry-draco-game/ (desktop browser; the character models are large, so the first load takes a while)
 
 ## Controls
 - **W A S D** walk, **Shift** run, **drag** look, **wheel** zoom
