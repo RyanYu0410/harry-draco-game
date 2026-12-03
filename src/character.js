@@ -24,7 +24,7 @@ function makeInPlace(clip, rest, unit = 1) {
 }
 
 // Frames [a, b] whose poses and pose velocities match best, for a seamless loop.
-function findLoop(mixer, model, clip, { from, to, minLen, maxLen }) {
+export function findLoop(mixer, model, clip, { from, to, minLen, maxLen }) {
   const names = ['Hips', 'Spine', 'Spine2', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm'];
   const bones = names.map(n => model.getObjectByName('mixamorig' + n)).filter(Boolean);
   const act = mixer.clipAction(clip); act.play();
@@ -40,6 +40,49 @@ function findLoop(mixer, model, clip, { from, to, minLen, maxLen }) {
       if (c < bestCost) { bestCost = c; best = [f0 + i, f0 + j]; }
     }
   console.info(`[char] ${clip.name} loop ${best[0]}-${best[1]} (${((best[1] - best[0]) / FPS).toFixed(2)} s) seam ${bestCost.toFixed(4)}`);
+  return best;
+}
+
+// A loop clip from frames [a, b) of `clip`, resampled at FPS, that closes exactly: the key at the end time is frame
+// a again, and whatever mismatch remains between frame b and frame a is spread over the loop so the wrap is seamless.
+// (AnimationUtils.subclip dropped the last frames and wrapped with no time between them: a visible pop per cycle.)
+export function makeLoop(clip, name, a, b) {
+  const n = b - a, tracks = [];
+  for (const tr of clip.tracks) {
+    const it = tr.createInterpolant(), sz = tr.getValueSize(), quat = /quaternion$/.test(tr.name);
+    const at = f => Array.from(it.evaluate(f / FPS)).slice(0, sz);
+    const first = at(a), end = at(b);
+    if (quat && first.reduce((s, v, i) => s + v * end[i], 0) < 0) for (let i = 0; i < sz; i++) end[i] = -end[i];
+    const times = [], values = [];
+    for (let i = 0; i <= n; i++) {
+      let v = i === n ? first.slice() : at(a + i);
+      if (quat && i < n && v.reduce((s, x, k) => s + x * first[k], 0) < 0) v = v.map(x => -x);
+      if (i < n) v = v.map((x, k) => x + (first[k] - end[k]) * (i / n));
+      if (quat) { const l = Math.hypot(...v) || 1; v = v.map(x => x / l); }
+      times.push(i / FPS); values.push(...v);
+    }
+    tracks.push(new tr.constructor(tr.name, times, values));
+  }
+  const loop = new THREE.AnimationClip(name, n / FPS, tracks);
+  // travel speed of the source over [a, b] (the closed loop itself no longer travels)
+  const hp = clip.tracks.find(t => /Hips\.position$/.test(t.name));
+  if (hp) { const it = hp.createInterpolant(), p = Array.from(it.evaluate(a / FPS)), q = Array.from(it.evaluate(b / FPS)); loop.userData = { speed: Math.hypot(q[0] - p[0], q[2] - p[2]) / (n / FPS) }; }
+  return loop;
+}
+
+// Normalised time (0..1) in a loop clip at which the left foot is furthest forward of the hips: lines up the
+// walk and run cycles so blending them doesn't average a left-foot-forward pose with a right-foot-forward one.
+function footPhase(mixer, model, clip) {
+  const hips = model.getObjectByName('mixamorigHips'), lf = model.getObjectByName('mixamorigLeftFoot');
+  if (!hips || !lf) return 0;
+  const act = mixer.clipAction(clip); act.play(); act.setEffectiveWeight(1);
+  let best = 0, bz = -Infinity; const steps = Math.round(clip.duration * FPS);
+  for (let f = 0; f < steps; f++) {
+    act.time = f / FPS; mixer.update(0); model.updateMatrixWorld(true);
+    const z = lf.getWorldPosition(new THREE.Vector3()).z - hips.getWorldPosition(new THREE.Vector3()).z;
+    if (z > bz) { bz = z; best = f / steps; }
+  }
+  act.stop(); mixer.uncacheAction(clip);
   return best;
 }
 
@@ -78,11 +121,13 @@ export async function loadCharacter(url, { idle = ['idle_calm', 'look_around'], 
 
   // locomotion
   const [wa, wb] = findLoop(mixer, model, clip(walk), { from: 1.2, to: Math.min(7.6, clip(walk).duration - 0.3), minLen: 1.0, maxLen: 3.2 });
-  const walkClip = THREE.AnimationUtils.subclip(clip(walk), 'walk', wa, wb, FPS);
-  const walkSpeed = inPlace(walkClip) || 1.1;
-  const [ra, rb] = findLoop(mixer, model, clip('run'), { from: 1.6, to: 3.9, minLen: 0.6, maxLen: 1.7 });
-  const runClip = THREE.AnimationUtils.subclip(clip('run'), 'runloop', ra, rb, FPS);
-  const runSpeed = inPlace(runClip) || 3.2;
+  const walkClip = makeLoop(clip(walk), 'walk', wa, wb);
+  inPlace(walkClip); const walkSpeed = walkClip.userData?.speed || 1.1;
+  // the steady part of the run is ~1.6-4.9 s (it slows to a stop after); one stride pair is ~0.8 s
+  const [ra, rb] = findLoop(mixer, model, clip('run'), { from: 1.6, to: 4.6, minLen: 0.65, maxLen: 1.7 });
+  const runClip = makeLoop(clip('run'), 'runloop', ra, rb);
+  inPlace(runClip); const runSpeed = runClip.userData?.speed || 3.2;
+  const phase0 = { walk: footPhase(mixer, model, walkClip), run: footPhase(mixer, model, runClip) };
   const idleClip = clip(idle).clone(); inPlace(idleClip);
   const acts = { idle: mixer.clipAction(idleClip), walk: mixer.clipAction(walkClip), run: mixer.clipAction(runClip) };
   for (const a of Object.values(acts)) { a.play(); a.setEffectiveWeight(0); }
@@ -90,6 +135,7 @@ export async function loadCharacter(url, { idle = ['idle_calm', 'look_around'], 
   console.info(`[char] walk ${walkSpeed.toFixed(2)} m/s, run ${runSpeed.toFixed(2)} m/s`);
 
   const w = { idle: 1, walk: 0, run: 0 };
+  let stride = 0;
   let oneShot = null, prevShot = null;
   const subCache = new Map();
   const face = createFace(model);
@@ -213,7 +259,9 @@ export async function loadCharacter(url, { idle = ['idle_calm', 'look_around'], 
       const h = p.y - groundY;
       if (footFloor === null || h < footFloor) footFloor = footFloor === null ? h : footFloor + (h - footFloor) * 0.2;   // learn ankle height
       const v = L.prev ? Math.hypot(p.x - L.prev.x, p.z - L.prev.z) / dt : 0; L.prev = p.clone();
-      const planted = speed > 0.08 && speed < 3.5 && h < footFloor + 0.035 && v < 0.9;
+      // walking only: at a run the stance is short and the clip's own feet already match the ground speed, and
+      // pinning them dragged the legs into bent, twisting poses
+      const planted = speed > 0.08 && speed < walkSpeed * 1.3 && h < footFloor + 0.035 && v < 0.9;
       if (planted && !L.lock) L.lock = p.clone();
       if (!planted || (L.lock && L.lock.distanceTo(p) > 0.22)) L.lock = null;
       L.w += ((L.lock ? 1 : 0) - L.w) * (1 - Math.exp(-dt * (L.lock ? 30 : 14)));
@@ -333,8 +381,14 @@ export async function loadCharacter(url, { idle = ['idle_calm', 'look_around'], 
       acts.idle.setEffectiveWeight(w.idle * g);
       acts.walk.setEffectiveWeight(w.walk * g);
       acts.run.setEffectiveWeight(w.run * g);
-      acts.walk.timeScale = THREE.MathUtils.clamp(speed / walkSpeed, 0.6, 1.6);
-      acts.run.timeScale = THREE.MathUtils.clamp(speed / runSpeed, 0.7, 1.3);
+      // one shared stride phase drives both loops (each offset so phase 0 is "left foot forward" in both), advancing
+      // at the weight-blended cadence: walk and run then always blend in step
+      const wr = THREE.MathUtils.clamp(speed / walkSpeed, 0.6, 1.6) / walkClip.duration, rr = THREE.MathUtils.clamp(speed / runSpeed, 0.7, 1.3) / runClip.duration;
+      const lw = w.walk + w.run;
+      if (lw > 1e-3) stride = (stride + dt * (w.walk * wr + w.run * rr) / lw) % 1;
+      acts.walk.timeScale = 0; acts.run.timeScale = 0;
+      acts.walk.time = ((stride + phase0.walk) % 1) * walkClip.duration;
+      acts.run.time = ((stride + phase0.run) % 1) * runClip.duration;
       if (prevShot) {   // the gesture a new one replaced: fades out under it instead of popping off
         prevShot.w -= dt / 0.3; prevShot.act.setEffectiveWeight(Math.max(0, prevShot.w) * (oneShot ? 1 - oneShot.w : 1));
         if (prevShot.w <= 0) { prevShot.act.stop(); prevShot = null; }

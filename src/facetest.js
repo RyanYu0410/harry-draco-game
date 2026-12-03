@@ -24,4 +24,13 @@ export function installFaceTest(g, THREE) {
     };
     g.camera.fov = fov; g.camera.updateProjectionMatrix();
   };
+  // camera on the whole body from the side (side = angle from the character's facing), following the hips
+  window.__body = (c, d = 3, side = Math.PI / 2, up = 0, fov = 35) => {
+    window.__camOverride = () => {
+      const hp = c.bone('Hips').getWorldPosition(new THREE.Vector3());
+      const yaw = c.root.rotation.y + side;
+      return { pos: hp.clone().add(new THREE.Vector3(Math.sin(yaw) * d, up, Math.cos(yaw) * d)), look: hp };
+    };
+    g.camera.fov = fov; g.camera.updateProjectionMatrix();
+  };
 }

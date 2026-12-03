@@ -12,6 +12,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
 import { fixNeutralWeights } from './skinfix.js';
 import { setupSkin } from './skin.js';
+import { findLoop, makeLoop } from './character.js';
 
 const loader = new GLTFLoader();
 const FPS = 30;
@@ -71,9 +72,14 @@ async function loadKind(url) {
     const clips = {}, speeds = {};
     for (const c of g.animations) {
       let cl = c;
-      // locomotion: a steady middle stretch loops cleanly enough at crowd distance
-      if (/walk|flee|run/.test(c.name) && c.duration > 3) cl = THREE.AnimationUtils.subclip(c, c.name, Math.round(1.0 * FPS), Math.round((c.duration - 0.6) * FPS), FPS);
+      // locomotion: a pose-matched loop from the steady middle stretch, closed exactly (no pop at the wrap)
+      if (/walk|flee|run/.test(c.name) && c.duration > 3) {
+        const mixer = new THREE.AnimationMixer(g.scene);
+        const [a, b] = findLoop(mixer, g.scene, c, { from: 1.0, to: c.duration - 0.6, minLen: 0.6, maxLen: 2.4 });
+        cl = makeLoop(c, c.name, a, b);
+      }
       speeds[c.name] = inPlace(cl);
+      if (cl.userData?.speed) speeds[c.name] = cl.userData.speed;
       clips[c.name] = cl;
     }
     const tilt = headTilt(g.scene, clips);
