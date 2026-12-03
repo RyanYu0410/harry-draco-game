@@ -70,6 +70,28 @@ export function makeLoop(clip, name, a, b) {
   return loop;
 }
 
+// Ground speed of an in-place loop as its feet see it: how fast a planted foot slides back under the body (median
+// over the contact frames). Hip travel overstates it by ~15% on the NPC clips, which left their feet gliding.
+export function strideSpeed(mixer, model, clip) {
+  const feet = ['LeftFoot', 'RightFoot'].map(n => model.getObjectByName('mixamorig' + n)).filter(Boolean);
+  if (feet.length < 2) return 0;
+  const act = mixer.clipAction(clip); act.play(); act.setEffectiveWeight(1);
+  const steps = Math.round(clip.duration * FPS), track = feet.map(() => []);
+  for (let f = 0; f <= steps; f++) {
+    act.time = Math.min(f / FPS, clip.duration - 1e-4); mixer.update(0); model.updateMatrixWorld(true);
+    feet.forEach((b, k) => track[k].push(b.getWorldPosition(new THREE.Vector3())));
+  }
+  act.stop(); mixer.uncacheAction(clip);
+  const v = [];
+  for (const t of track) {
+    const floor = Math.min(...t.map(p => p.y));
+    for (let i = 1; i < t.length; i++) if (t[i].y < floor + 0.02 && t[i - 1].y < floor + 0.02) v.push(-(t[i].z - t[i - 1].z) * FPS);
+  }
+  if (v.length < 4) return 0;
+  v.sort((a, b) => a - b);
+  return v[v.length >> 1];
+}
+
 // Normalised time (0..1) in a loop clip at which the left foot is furthest forward of the hips: lines up the
 // walk and run cycles so blending them doesn't average a left-foot-forward pose with a right-foot-forward one.
 function footPhase(mixer, model, clip) {

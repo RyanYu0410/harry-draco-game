@@ -12,7 +12,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
 import { fixNeutralWeights } from './skinfix.js';
 import { setupSkin } from './skin.js';
-import { findLoop, makeLoop } from './character.js';
+import { findLoop, makeLoop, strideSpeed } from './character.js';
 
 const loader = new GLTFLoader();
 const FPS = 30;
@@ -79,7 +79,11 @@ async function loadKind(url) {
         cl = makeLoop(c, c.name, a, b);
       }
       speeds[c.name] = inPlace(cl);
-      if (cl.userData?.speed) speeds[c.name] = cl.userData.speed;
+      if (cl.userData?.speed) {
+        // the feet's own ground speed (the body is then moved exactly as fast as the planted foot slides back)
+        const s = strideSpeed(new THREE.AnimationMixer(g.scene), g.scene, cl);
+        speeds[c.name] = s > 0.3 && s < cl.userData.speed * 1.3 ? s : cl.userData.speed;
+      }
       clips[c.name] = cl;
     }
     const tilt = headTilt(g.scene, clips);
@@ -125,15 +129,20 @@ export async function createCrowd(scene, lib, { kinds = ['npc_student_a', 'npc_s
   }
   const speedOf = (ag, name) => ag.K.speeds[name] || (/flee/.test(name) ? 3.4 : 1.1);
 
-  function steer(ag, goal, want, dt, others) {
+  function steer(ag, goal, want, dt, others, reach = 0.25) {
     const p = ag.root.position, d = goal.clone().sub(p).setY(0), dist = d.length();
-    if (dist < 0.25) return true;
+    if (dist < reach) return true;
     d.normalize();
-    // separation from other agents and the heroes
+    // separation from other agents and the heroes: someone ahead is passed by stepping aside (never by turning
+    // back, which spun walkers on the spot when two met head-on); someone close alongside is eased away from
+    const side = new THREE.Vector3(d.z, 0, -d.x);   // walker's right
     for (const o of others) {
       if (o === p) continue;
       const s = p.clone().sub(o).setY(0), l = s.length();
-      if (l > 1e-3 && l < 1.1) d.addScaledVector(s.normalize(), (1.1 - l) * 1.6);
+      if (l < 1e-3 || l > 1.3) continue;
+      const ahead = -s.dot(d);   // > 0: the other is in front
+      if (ahead > 0) d.addScaledVector(side, (s.dot(side) >= 0 ? 1 : -1) * (1.3 - l) * 1.2);
+      else if (l < 0.8) d.addScaledVector(s.normalize(), (0.8 - l) * 1.2);
     }
     // feel ahead for colliders: if the next step is inside a box, slide sideways
     const ahead = p.clone().addScaledVector(d, 0.7);
@@ -144,7 +153,10 @@ export async function createCrowd(scene, lib, { kinds = ['npc_student_a', 'npc_s
     d.setY(0).normalize();
     ag.speed += (want - ag.speed) * (1 - Math.exp(-dt * 4));
     let r = Math.atan2(d.x, d.z) - ag.root.rotation.y; r = Math.atan2(Math.sin(r), Math.cos(r));
-    ag.root.rotation.y += r * (1 - Math.exp(-dt * 6));
+    // eased turn, capped at ~110 deg/s, and a walker slows a little into a sharp turn
+    const maxTurn = 1.9 * dt;
+    ag.root.rotation.y += THREE.MathUtils.clamp(r * (1 - Math.exp(-dt * 4)), -maxTurn, maxTurn);
+    ag.speed *= 1 - Math.min(0.5, Math.abs(r) * 0.25) * dt * 4;
     const fwd = new THREE.Vector3(Math.sin(ag.root.rotation.y), 0, Math.cos(ag.root.rotation.y));
     p.addScaledVector(fwd, ag.speed * dt);
     return false;
@@ -183,10 +195,18 @@ export async function createCrowd(scene, lib, { kinds = ['npc_student_a', 'npc_s
         if (ag.gone) continue;
         ag.t += dt;
         if (ag.mode === 'wander' && ag.path?.length) {
-          if (ag.wait > 0) { ag.wait -= dt; ag.speed *= Math.exp(-dt * 6); play(ag, 'npc_idle_chat_b', 0.5); }
-          else {
+          if (ag.wait > 0) {
+            // stopping: keep the walk going (slowing with the body) until nearly still, then the idle
+            ag.wait -= dt; ag.speed *= Math.exp(-dt * 5);
+            if (ag.speed < 0.25) play(ag, 'npc_idle_chat_b', 0.5);
+            else ag.root.position.addScaledVector(new THREE.Vector3(Math.sin(ag.root.rotation.y), 0, Math.cos(ag.root.rotation.y)), ag.speed * dt);
+          } else {
             play(ag, 'npc_walk_a', 0.4);
-            if (steer(ag, ag.path[ag.pi], speedOf(ag, ag.curName) * ag.rate, dt, others)) { ag.pi = (ag.pi + 1) % ag.path.length; if (Math.random() < 0.25) ag.wait = 2 + Math.random() * 4; }
+            // corners are rounded: the next waypoint is taken 1.2 m before reaching this one (a stop waits for arrival)
+            const stopHere = ag.stopNext ??= Math.random() < 0.25;
+            if (steer(ag, ag.path[ag.pi], speedOf(ag, ag.curName) * ag.rate, dt, others, stopHere ? 0.4 : 1.2)) {
+              ag.pi = (ag.pi + 1) % ag.path.length; if (stopHere) ag.wait = 2 + Math.random() * 4; ag.stopNext = null;
+            }
           }
         } else if (ag.mode === 'startle') {
           if (ag.t > 0 && ag.curName !== 'npc_startle_a') play(ag, 'npc_startle_a', 0.15, true);
@@ -206,6 +226,8 @@ export async function createCrowd(scene, lib, { kinds = ['npc_student_a', 'npc_s
           if (ag.mode === 'chat' && ag.partner != null) { const o = agents[ag.partner]; if (o) { const d = o.root.position.clone().sub(ag.root.position); let r = Math.atan2(d.x, d.z) - ag.root.rotation.y; r = Math.atan2(Math.sin(r), Math.cos(r)); ag.root.rotation.y += r * (1 - Math.exp(-dt * 2)); } }
         }
         pushOut(ag.root.position);
+        // walking / running legs play at the body's real speed (no gliding while speeding up, slowing or turning)
+        if (ag.cur && /walk|flee/.test(ag.curName)) ag.cur.timeScale = THREE.MathUtils.clamp(ag.speed / speedOf(ag, ag.curName), 0.35, 1.5);
         ag.mixer.update(dt);
         // level the head: remove the clip's baked-in upward tilt (not while startled: looking up at the wyrm is the point)
         const want = ag.curName === 'npc_startle_a' ? 0 : (ag.K.tilt?.[ag.curName] ?? 0);

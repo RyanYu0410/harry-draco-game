@@ -3,6 +3,7 @@
 // roofs rising beyond the walls against an orange-violet sky. The low sun is the shadow-casting light.
 import * as THREE from 'three';
 import { createProps, tileWall, tileFloor } from './props.js';
+import { createSky } from './sky.js';
 
 function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 function canvasTex(w, h, draw, { repeat = [1, 1], srgb = true } = {}) {
@@ -138,14 +139,12 @@ export function buildSchool(scene) {
   }
 
   // sky + sunset light
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(70, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { uTop: { value: new THREE.Color(0x2a2c5a) }, uMid: { value: new THREE.Color(0xc86a5a) }, uHorizon: { value: new THREE.Color(0xffb46a) } },
-    vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-    fragmentShader: 'uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uHorizon; varying vec3 vP; void main(){ float h = clamp(normalize(vP).y, 0.0, 1.0); vec3 c = mix(uHorizon, uMid, smoothstep(0.0, 0.18, h)); c = mix(c, uTop, smoothstep(0.15, 0.7, h)); gl_FragColor = vec4(c, 1.0); }' }));
-  g.add(sky);
   // golden hour: a low, strong amber sun (long raking shadows), a cool dim fill from the other side and a violet
   // sky dome, so the shade reads blue against the warm light
   const SUN_DIR = new THREE.Vector3(-0.78, 0.25, 0.57).normalize();
+  // physically scattered evening sky (sky.js): hazy and warm low down, deepening overhead, broken sunset cloud
+  g.add(createSky({ sunDir: SUN_DIR, turbidity: 9, rayleigh: 2.4, mie: 0.0035, mieG: 0.88, exposure: 0.55, clouds: 0.68, cloudScale: 2.2,
+    tint: 0xffe4ec, glow: 0xb04a20, haze: 0x9a6a5e, hazeAmount: 0.75, radius: 70 }));
   const sun = new THREE.DirectionalLight(0xffa24a, 6.2); sun.position.copy(SUN_DIR).multiplyScalar(40); sun.target.position.set(0, 0, 0); sun.castShadow = true;
   sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.04; sun.shadow.radius = 2;
   Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 18, bottom: -18, near: 5, far: 90 });
@@ -156,7 +155,7 @@ export function buildSchool(scene) {
   // the sun itself, low over the west wall, and its haze
   const sunTex = canvasTex(256, 256, (c, w, h) => { const gr = c.createRadialGradient(128, 128, 0, 128, 128, 128); gr.addColorStop(0, 'rgba(255,250,230,1)'); gr.addColorStop(0.12, 'rgba(255,220,150,0.95)'); gr.addColorStop(0.35, 'rgba(255,160,80,0.35)'); gr.addColorStop(1, 'rgba(255,120,60,0)'); c.fillStyle = gr; c.fillRect(0, 0, w, h); });
   const sunDisc = new THREE.Sprite(new THREE.SpriteMaterial({ map: sunTex, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
-  sunDisc.position.copy(SUN_DIR).multiplyScalar(62); sunDisc.scale.setScalar(26); g.add(sunDisc);
+  sunDisc.position.copy(SUN_DIR).multiplyScalar(62); sunDisc.scale.setScalar(13); sunDisc.material.opacity = 0.6;   // the sky has its own sun and Mie glow now g.add(sunDisc);
   // light shafts: soft additive slabs raking in along the sun direction through the west arcade
   const shaftTex = canvasTex(64, 256, (c, w, h) => { const gr = c.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.8)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = gr; c.fillRect(0, 0, w, h);
     const s = c.createLinearGradient(0, 0, w, 0); s.addColorStop(0, 'rgba(0,0,0,1)'); s.addColorStop(0.3, 'rgba(0,0,0,0)'); s.addColorStop(0.7, 'rgba(0,0,0,0)'); s.addColorStop(1, 'rgba(0,0,0,1)'); c.globalCompositeOperation = 'destination-out'; c.fillStyle = s; c.fillRect(0, 0, w, h); }, { srgb: false });
@@ -188,15 +187,18 @@ export function buildSchool(scene) {
     spawn: new THREE.Vector3(-0.5, 0, 7.5), dracoSpawn: new THREE.Vector3(2.8, 0, -2.9),
     // background students (crowd.js): walkers circling the arcade walks both ways, chatting pairs and a reader in the garth
     npc: (() => {
-      const R = S + 1.25, V = (x, z) => new THREE.Vector3(x, 0, z);
-      const ring = [V(R, R), V(0, R), V(-R, R), V(-R, 0), V(-R, -R), V(0, -R), V(R, -R), V(R, 0)];
-      const from = (k, dir) => Array.from({ length: 8 }, (_, i) => ring[((k + dir * i) % 8 + 8) % 8]);
+      // two lanes: one direction walks the garth side of the walk, the other the wall side (clear of the benches),
+      // so walkers pass each other instead of meeting head-on
+      const V = (x, z) => new THREE.Vector3(x, 0, z);
+      const lane = dir => { const R = dir > 0 ? S + 0.85 : S + 1.75; return [V(R, R), V(0, R), V(-R, R), V(-R, 0), V(-R, -R), V(0, -R), V(R, -R), V(R, 0)]; };
+      const from = (k, dir) => { const ring = lane(dir); return Array.from({ length: 8 }, (_, i) => ring[((k + dir * i) % 8 + 8) % 8]); };
+      const Ra = S + 0.85, Rb = S + 1.75;
       return {
         agents: [
-          { kind: 'npc_student_a', mode: 'wander', at: V(R, 4), path: from(0, 1) },
-          { kind: 'npc_student_b', mode: 'wander', at: V(-4, -R), path: from(4, -1) },
-          { kind: 'npc_student_c', mode: 'wander', at: V(-R, 5), path: from(2, 1) },
-          { kind: 'npc_student_d', mode: 'wander', at: V(5, R), path: from(6, -1) },
+          { kind: 'npc_student_a', mode: 'wander', at: V(Ra, 4), path: from(0, 1) },
+          { kind: 'npc_student_b', mode: 'wander', at: V(-4, -Rb), path: from(4, -1) },
+          { kind: 'npc_student_c', mode: 'wander', at: V(-Ra, 5), path: from(2, 1) },
+          { kind: 'npc_student_d', mode: 'wander', at: V(5, Rb), path: from(6, -1) },
           { kind: 'npc_student_b', mode: 'chat', at: V(8.4, 0.3), partner: 5 },
           { kind: 'npc_student_c', mode: 'chat', at: V(9.2, 0.9), partner: 4 },
           { kind: 'npc_student_d', mode: 'chat', at: V(-8.8, -0.6), partner: 7 },

@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createProps, tileWall, tileFloor } from './props.js';
+import { createSky } from './sky.js';
 
 const IN = { x0: -5, x1: 5, z0: -4, z1: 4, h: 3.2 };
 const GARDEN = { x0: -6.5, x1: 18, z0: -6.5, z1: 6.5 };
@@ -250,13 +251,9 @@ export function buildCottage(scene) {
     const w = new THREE.Group(); w.add(o); return w;
   });
   // ---------------- sky dome + morning light
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(60, 32, 16), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { uTop: { value: new THREE.Color(0x6fa8e6) }, uHorizon: { value: new THREE.Color(0xffe2b8) } },
-    vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-    fragmentShader: 'uniform vec3 uTop; uniform vec3 uHorizon; varying vec3 vP; void main(){ float h = clamp(normalize(vP).y, 0.0, 1.0); gl_FragColor = vec4(mix(uHorizon, uTop, pow(h, 0.6)), 1.0); }',
-  }));
-  sky.position.set(6, 0, 0); g.add(sky);
+  // physically scattered morning sky (sky.js) from the same sun as the light below, with fair-weather cloud
+  g.add(createSky({ sunDir: new THREE.Vector3(8, 11, 16), turbidity: 3.5, rayleigh: 1.5, mie: 0.003, mieG: 0.88, exposure: 0.3, clouds: 0.58, cloudScale: 2.0,
+    haze: 0xf2dcc0, hazeAmount: 0.7, radius: 60 }));
   for (let i = 0; i < 6; i++) {   // soft hills on the horizon
     const hill = new THREE.Mesh(new THREE.SphereGeometry(12 + r() * 8, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x7fa06a, roughness: 1 }));
     const a = i / 6 * Math.PI * 2; hill.position.set(6 + Math.cos(a) * 45, -6, Math.sin(a) * 45); hill.scale.y = 0.6; g.add(hill);
