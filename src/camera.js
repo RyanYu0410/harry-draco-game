@@ -12,7 +12,7 @@ const n1 = t => Math.sin(t * 1.7) * 0.6 + Math.sin(t * 3.1 + 1.3) * 0.3 + Math.s
 // first hit of the segment a -> b against an axis-aligned box (y from 0 to y1), as a fraction of the segment, or 1
 export function segBox(a, b, c, pad) {
   let t0 = 0, t1 = 1;
-  const lo = [c.x0 - pad, 0, c.z0 - pad], hi = [c.x1 + pad, (c.y1 ?? 4.8) + pad, c.z1 + pad];
+  const lo = [c.x0 - pad, c.y0 != null ? c.y0 - pad : 0, c.z0 - pad], hi = [c.x1 + pad, (c.y1 ?? 4.8) + pad, c.z1 + pad];
   const A = [a.x, a.y, a.z], D = [b.x - a.x, b.y - a.y, b.z - a.z];
   for (let i = 0; i < 3; i++) {
     if (Math.abs(D[i]) < 1e-9) { if (A[i] < lo[i] || A[i] > hi[i]) return 1; continue; }
@@ -24,7 +24,7 @@ export function segBox(a, b, c, pad) {
 
 export function createCameraRig({ camera, lib, baseFov = 45 }) {
   const pos = new THREE.Vector3(), look = new THREE.Vector3(), vel = new THREE.Vector3();
-  let boom = 3.4, fov = baseFov, t = 0, first = true;
+  let boom = 3.4, fov = baseFov, t = 0, first = true, shoulder = 1;
   const kick = new THREE.Vector3(), kickV = new THREE.Vector3();
   let roll = 0, rollV = 0, recoil = 0, shakeAmt = 0;
   return {
@@ -44,20 +44,28 @@ export function createCameraRig({ camera, lib, baseFov = 45 }) {
       // desired boom direction from the orbit angles, with the shoulder offset to the right
       const dir = new THREE.Vector3(Math.sin(o.yaw) * Math.cos(o.pitch), Math.sin(o.pitch), Math.cos(o.yaw) * Math.cos(o.pitch));
       const side = new THREE.Vector3(Math.cos(o.yaw), 0, -Math.sin(o.yaw)).multiplyScalar(o.aiming ? 0.5 : 0.35);
-      const pivot = o.head.clone().add(side);
-      // collision: how far along the boom can the camera go?
-      const want = pivot.clone().addScaledVector(dir, o.dist);
-      let frac = 1;
-      for (const c of lib.colliders) frac = Math.min(frac, segBox(pivot, want, c, 0.18));
-      const b = lib.bounds;
-      if (b) {   // the level's outer walls
-        const P = pivot, W = want;
-        for (const [p, w, lo, hi] of [[P.x, W.x, b.x0 + 0.15, b.x1 - 0.15], [P.z, W.z, b.z0 + 0.15, b.z1 - 0.15]]) {
-          if (w < lo && p > lo) frac = Math.min(frac, (p - lo) / (p - w));
-          if (w > hi && p < hi) frac = Math.min(frac, (hi - p) / (w - p));
+      // collision: how far along the boom (from pivot pv) can the camera go?
+      const reach = pv => {
+        const want = pv.clone().addScaledVector(dir, o.dist);
+        let frac = 1;
+        for (const c of lib.colliders) frac = Math.min(frac, segBox(pv, want, c, 0.18));
+        for (const c of lib.camBlockers ?? []) frac = Math.min(frac, segBox(pv, want, c, 0.12));   // camera-only (a wall over a door)
+        const b = lib.bounds;
+        if (b) {   // the level's outer walls
+          for (const [p, w, lo, hi] of [[pv.x, want.x, b.x0 + 0.15, b.x1 - 0.15], [pv.z, want.z, b.z0 + 0.15, b.z1 - 0.15]]) {
+            if (w < lo && p > lo) frac = Math.min(frac, (p - lo) / (p - w));
+            if (w > hi && p < hi) frac = Math.min(frac, (hi - p) / (w - p));
+          }
         }
-      }
-      if (want.y < 0.35 && pivot.y > 0.35) frac = Math.min(frac, (pivot.y - 0.35) / (pivot.y - want.y));
+        if (want.y < 0.35 && pv.y > 0.35) frac = Math.min(frac, (pv.y - 0.35) / (pv.y - want.y));
+        return frac;
+      };
+      // over the shoulder, unless only the shoulder line is blocked (a door jamb beside the player): then the camera
+      // slides in behind the head instead of being pulled in close
+      const fS = reach(o.head.clone().add(side)), fC = fS < 1 ? reach(o.head) : 1;
+      const shWant = fC > fS + 0.05 ? 0 : 1;
+      shoulder += (shWant - shoulder) * (1 - Math.exp(-dt * 6)); if (first) shoulder = shWant;
+      const pivot = o.head.clone().addScaledVector(side, shoulder), frac = shWant ? fS : fC;
       const allowed = Math.max(0.6, o.dist * frac);
       boom += (allowed - boom) * (1 - Math.exp(-dt * (allowed < boom ? 30 : 2.5)));   // in fast, out slow
       if (first) boom = allowed;

@@ -8,6 +8,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createProps, tileWall, tileFloor } from './props.js';
 import { createSky } from './sky.js';
 import { buildCountryside, addMist } from './landscape.js';
+import { buildTown } from './town.js';
 
 const IN = { x0: -5, x1: 5, z0: -4, z1: 4, h: 3.2 };
 const GARDEN = { x0: -6.5, x1: 18, z0: -6.5, z1: 6.5 };
@@ -61,7 +62,7 @@ export function buildCottage(scene) {
   const grass = new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.95 });
 
   // ---------------- ground, floor, walls (door gap east, window gaps south)
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(27, 64), grass); ground.rotation.x = -Math.PI / 2;   // the countryside (landscape.js) continues beyond
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(15.5, 64), grass); ground.rotation.x = -Math.PI / 2;   // the countryside (landscape.js) continues beyond
   ground.position.set(6, -0.01, 0); ground.receiveShadow = true; g.add(ground);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(IN.x1 - IN.x0, IN.z1 - IN.z0), planks); floor.rotation.x = -Math.PI / 2; floor.position.y = 0.005; floor.receiveShadow = true; g.add(floor);
   const t = 0.3, H = IN.h;
@@ -70,11 +71,27 @@ export function buildCottage(scene) {
   // east wall with a door gap z -0.7..0.7, h 2.25
   box(t, H, 3.3, plaster, IN.x1 + t / 2, H / 2, -2.35, { collide: true }); box(t, H, 3.3, plaster, IN.x1 + t / 2, H / 2, 2.35, { collide: true });
   box(t, H - 2.25, 1.4, plaster, IN.x1 + t / 2, (H + 2.25) / 2, 0);
+  // the doorway: oak jambs and a lintel beam lining the opening right through the wall and its thick timbered panels
+  // (their faces stand ~0.5 m off the wall: inside at x ~4.52, outside ~5.78), architraves over the joints on both
+  // faces, and a stone threshold. Clear opening 1.2 x 2.15 m.
   const doorFrame = new THREE.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.6 });
-  for (const z of [-0.74, 0.74]) box(0.36, 2.3, 0.08, doorFrame, IN.x1 + t / 2, 1.15, z);
-  const door = box(0.06, 2.2, 1.35, oak, IN.x1 + 0.2, 1.1, -1.4); door.rotation.y = -1.2; door.position.set(IN.x1 + 0.75, 1.1, -1.3);
-  // plank door model (its width runs along X), swung open the same way
-  props.place('cottage_door', new THREE.Vector3(IN.x1 + 0.75, 0, -1.3), { rotY: -1.2 + Math.PI / 2, fit: { w: 1.4, h: 2.3, d: 0.12 }, fallback: door });
+  const DW = 0.6, DH = 2.15, XI = IN.x1 - 0.5, XO = IN.x1 + t + 0.5;   // half the clear width, clear height, inner/outer faces
+  for (const s of [-1, 1]) {
+    box(XO - XI + 0.04, 2.25, 0.1, doorFrame, (XI + XO) / 2, 1.125, s * (DW + 0.05));                    // jamb
+    for (const fx of [XI - 0.03, XO + 0.03]) box(0.05, 2.45, 0.16, doorFrame, fx, 1.225, s * (DW + 0.13));   // architraves
+    colliders.push({ x0: XI - 0.05, x1: XO + 0.05, z0: s > 0 ? DW : -0.78, z1: s > 0 ? 0.78 : -DW, y1: 2.3 });
+  }
+  box(XO - XI + 0.04, 0.3, 2 * DW + 0.2, doorFrame, (XI + XO) / 2, DH + 0.15, 0);                         // lintel beam
+  for (const fx of [XI - 0.03, XO + 0.03]) box(0.05, 0.16, 2 * DW + 0.42, doorFrame, fx, DH + 0.08, 0);
+  box(XO - XI + 0.1, 0.04, 2 * DW + 0.1, stone, (XI + XO) / 2 + 0.03, 0.02, 0, { cast: false });         // threshold
+  // the plank door hangs on the north jamb at the inner face and stands open into the room (~110 deg), clear of the way
+  const hinge = new THREE.Vector3(XI + 0.06, 0, -DW + 0.02), swing = -1.92;   // swing: angle the free edge turns from +Z
+  const ddir = new THREE.Vector3(Math.sin(swing), 0, Math.cos(swing)), dc = hinge.clone().addScaledVector(ddir, DW);
+  const door = box(0.06, DH, 2 * DW, oak, dc.x, DH / 2, dc.z); door.rotation.y = swing;
+  // plank door model (width along its X, face +Z: the face outward when shut)
+  props.place('cottage_door', dc, { rotY: swing + Math.PI / 2, fit: { w: 2 * DW, h: DH, d: 0.08 }, fallback: door });
+  const de = hinge.clone().addScaledVector(ddir, 2 * DW);
+  colliders.push({ x0: Math.min(hinge.x, de.x) - 0.05, x1: Math.max(hinge.x, de.x) + 0.05, z0: Math.min(hinge.z, de.z) - 0.05, z1: -DW - 0.02, y1: DH });
   // south wall with two big windows (x -2.8..-1.0 and 1.0..2.8), sill 0.9, top 2.4
   const zS = IN.z1 + t / 2, sill = 0.9, top = 2.4, wins = [[-2.8, -1.0], [1.0, 2.8]];
   box(IN.x1 - IN.x0 + 2 * t, sill, t, plaster, 0, sill / 2, zS, { collide: true });
@@ -88,6 +105,7 @@ export function buildCottage(scene) {
   cw(IN.x0, IN.z0, IN.x1, IN.z0, { x: 0, z: 1 });                                 // north (the hearth stands in front)
   cw(IN.x0, IN.z1, IN.x0, IN.z0, { x: 1, z: 0 });                                 // west
   cw(IN.x1, IN.z0, IN.x1, -0.74, { x: -1, z: 0 }); cw(IN.x1, 0.74, IN.x1, IN.z1, { x: -1, z: 0 });   // east, around the door
+  cw(IN.x1 - 0.32, -0.74, IN.x1 - 0.32, 0.74, { x: -1, z: 0 }, { h: H - 2.45, y0: 2.45, piece: 1.48 });   // over the door, inside (flush)
   for (const [a, b] of [[IN.x0, wins[0][0]], [wins[0][1], wins[1][0]], [wins[1][1], IN.x1]]) cw(b, IN.z1, a, IN.z1, { x: 0, z: -1 }, { piece: b - a });   // south piers
   for (const [a, b] of wins) { cw(b, IN.z1, a, IN.z1, { x: 0, z: -1 }, { h: sill, piece: b - a }); cw(b, IN.z1, a, IN.z1, { x: 0, z: -1 }, { h: H - top, y0: top, piece: b - a }); }
   // the same timbered plaster on the outside faces (the house is seen from the whole garden)
@@ -95,7 +113,7 @@ export function buildCottage(scene) {
     cw(X1, Z0, X0, Z0, { x: 0, z: -1 });                                                  // north
     cw(X0, Z0, X0, Z1, { x: -1, z: 0 });                                                  // west
     cw(X1, Z0, X1, -0.74, { x: 1, z: 0 }); cw(X1, 0.74, X1, Z1, { x: 1, z: 0 });          // east, around the door
-    cw(X1, 0.74, X1, -0.74, { x: 1, z: 0 }, { h: H - 2.3, y0: 2.3, piece: 1.48 });       // over the door
+    cw(X1 + 0.32, 0.74, X1 + 0.32, -0.74, { x: 1, z: 0 }, { h: H - 2.45, y0: 2.45, piece: 1.48 });   // over the door (a thinner piece: brought out flush)
     for (const [a, b] of [[X0, wins[0][0]], [wins[0][1], wins[1][0]], [wins[1][1], X1]]) cw(a, Z1, b, Z1, { x: 0, z: 1 }, { piece: b - a });   // south piers
     for (const [a, b] of wins) { cw(a, Z1, b, Z1, { x: 0, z: 1 }, { h: sill, piece: b - a }); cw(a, Z1, b, Z1, { x: 0, z: 1 }, { h: H - top, y0: top, piece: b - a }); } }
   const frameMat = new THREE.MeshStandardMaterial({ color: 0xe8e0cc, roughness: 0.6 });
@@ -260,7 +278,10 @@ export function buildCottage(scene) {
   g.add(createSky({ sunDir: DAWN, turbidity: 5, rayleigh: 2.2, mie: 0.0028, mieG: 0.94, exposure: 0.62, clouds: 0.46, cloudScale: 2.0,
     tint: 0xfff0f2, glow: 0xb85a38, haze: 0xc4b9c6, hazeAmount: 0.85, radius: 60 }));
   // rolling fields, hedgerows and copses out to the far plane (landscape.js), instead of dome hills on a flat plane
-  buildCountryside(g, { centre: new THREE.Vector3(6, 0, 0), inner: 26, outer: 145, seed: 5 });
+  // the village the cottage stands at the edge of (town.js): the lane past the garden's north wall, houses, a green and
+  // a church. Nothing is built near the garden, nor east-south-east of it, where the low sun would be blocked.
+  const town = buildTown(g, { keepClear: (x, z) => (x > GARDEN.x0 - 3 && x < GARDEN.x1 + 3 && z > GARDEN.z0 - 2.5 && z < GARDEN.z1 + 3) || (x > GARDEN.x1 - 2 && z > -14) || (z > GARDEN.z1 && x > -12) });
+  buildCountryside(g, { centre: new THREE.Vector3(6, 0, 0), inner: 15, near: 26, outer: 145, seed: 5, keepOut: town.mask, extraTrees: town.trees });
   addMist(g, { centre: new THREE.Vector3(6, 0, 0), inner: 34, outer: 150, color: 0xe8d4cc, sunDir: DAWN });
   const sun = new THREE.DirectionalLight(0xffa868, 3.8);
   sun.target.position.set(6, 0, 0); sun.position.copy(sun.target.position).addScaledVector(DAWN, 45); sun.castShadow = true;
@@ -288,7 +309,9 @@ export function buildCottage(scene) {
 
   console.info(`[cottage] ${colliders.length} colliders, ${beds.length} flower beds`);
   return {
-    kind: 'cottage', colliders, beds, wandProps, mugs, canSpot, canProp, handProp,
+    kind: 'cottage', colliders, beds,
+    camBlockers: [{ x0: XI + 0.3, x1: XO - 0.3, z0: -0.8, z1: 0.8, y0: DH, y1: H + 2 }],   // the wall over the door
+    wandProps, mugs, canSpot, canProp, handProp,
     bench: { pos: new THREE.Vector3(11, 0, 4.65), rotY: Math.PI },   // seat centre on the floor, facing -Z
     bounds: { x0: GARDEN.x0 + 0.4, x1: GARDEN.x1 - 0.4, z0: GARDEN.z0 + 0.4, z1: GARDEN.z1 - 0.4 },
     spawn: new THREE.Vector3(-0.6, 0, 1.6), dracoSpawn: new THREE.Vector3(10.2, 0, 0.6),
@@ -296,16 +319,37 @@ export function buildCottage(scene) {
     wispSpots: [], tables: [],
     setMood() {},
     // keep the orbit camera on the player's side of the cottage walls
+    // The camera may be in the room, in the doorway, or outdoors (never inside a wall or the roof). Near the door it
+    // may be in either, so walking through it the camera follows through the doorway instead of jumping the wall.
     clampCamera(cam, player) {
-      const inside = p => p.x > IN.x0 && p.x < IN.x1 && p.z > IN.z0 && p.z < IN.z1;
-      if (inside(player)) { cam.x = THREE.MathUtils.clamp(cam.x, IN.x0 + 0.25, IN.x1 - 0.25); cam.z = THREE.MathUtils.clamp(cam.z, IN.z0 + 0.25, IN.z1 - 0.25); cam.y = Math.min(cam.y, IN.h - 0.25); }
-      else if (inside(cam) || (cam.x < IN.x1 + 0.4 && cam.z > IN.z0 - 0.4 && cam.z < IN.z1 + 0.4)) cam.x = Math.max(cam.x, IN.x1 + 0.5);
+      const P = 0.7, F = { x0: IN.x0 - t - 0.75, x1: IN.x1 + t + 0.75, z0: IN.z0 - t - 0.75, z1: IN.z1 + t + 0.75 };   // (the wall panels are ~0.5 m thick)
+      const room = { x0: IN.x0 + P, x1: IN.x1 - P, z0: IN.z0 + P, z1: IN.z1 - P, y1: IN.h - 0.3 };
+      const doorway = { x0: room.x1 - 0.01, x1: F.x1, z0: -DW + 0.15, z1: DW - 0.15, y1: DH - 0.15 };
+      const playerIn = player.x > IN.x0 && player.x < IN.x1 && player.z > IN.z0 && player.z < IN.z1;
+      const nearDoor = player.x > IN.x1 - 1.5 && player.x < IN.x1 + t + 3.5 && Math.abs(player.z) < 1.5;
+      const boxes = [doorway]; if (playerIn || nearDoor) boxes.push(room);
+      const outdoors = !playerIn || nearDoor;
+      const outsideF = cam.x <= F.x0 || cam.x >= F.x1 || cam.z <= F.z0 || cam.z >= F.z1 || cam.y > 7.5;
+      if (outsideF && outdoors) return;
+      for (const b of boxes) if (cam.x >= b.x0 && cam.x <= b.x1 && cam.z >= b.z0 && cam.z <= b.z1) { cam.y = Math.min(cam.y, b.y1); return; }
+      // in a wall / the roof, or somewhere not allowed: the nearest open place
+      let best = null, bd = Infinity;
+      const C = THREE.MathUtils.clamp;
+      for (const b of boxes) {
+        const q = new THREE.Vector3(C(cam.x, b.x0, b.x1), Math.min(cam.y, b.y1), C(cam.z, b.z0, b.z1)), d = q.distanceToSquared(cam);
+        if (d < bd) { bd = d; best = q; }
+      }
+      if (outdoors) for (const q of [new THREE.Vector3(F.x0, cam.y, cam.z), new THREE.Vector3(F.x1, cam.y, cam.z), new THREE.Vector3(cam.x, cam.y, F.z0), new THREE.Vector3(cam.x, cam.y, F.z1)]) {
+        const d = q.distanceToSquared(cam); if (d < bd) { bd = d; best = q; }
+      }
+      if (best) cam.copy(best);
     },
     update(time, dt = 1 / 60) {
       for (let i = 0; i < flames.length; i++) { const k = 0.8 + 0.2 * Math.sin(time * 11 + i * 2) * Math.sin(time * 4.3 + i); flames[i].scale.set(0.22 * k, 0.4 * (0.85 + 0.3 * k), 1); }
       fire.intensity = 2.2 + 0.5 * Math.sin(time * 9) * Math.sin(time * 3.3);
 
       motes.material.uniforms.uTime.value = time;
+      town.update(time);
       // watered beds: the wet patch fades in, the flowers straighten up a touch and sway in the breeze
       for (const b of beds) { b.water += ((b.watered ? 1 : 0) - b.water) * (1 - Math.exp(-dt * 0.8)); b.wet.material.opacity = 0.55 * b.water; b.plants.scale.y = 0.94 + 0.06 * b.water; b.plants.rotation.z = Math.sin(time * 1.3 + b.pos.z) * 0.025; }
     },

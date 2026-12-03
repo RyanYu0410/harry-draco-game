@@ -16,13 +16,18 @@ function makeNoise(seed) {
 }
 const smooth = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
 
-export function buildCountryside(group, { centre = new THREE.Vector3(), inner = 28, outer = 145, seed = 5 } = {}) {
+// keepOut(x, z) 0..1: ground a village (town.js) stands on: flattened, mown grass, no fields or copses there.
+// extraTrees: [{ x, z, kind, scale }] planted as given (the village's garden trees).
+export function buildCountryside(group, { centre = new THREE.Vector3(), inner = 28, outer = 145, seed = 5, keepOut = () => 0, extraTrees = [], near = inner } = {}) {
+  // near: where the rolling land and the trees begin (the terrain itself starts at inner)
   const fbm = makeNoise(seed), cell = makeNoise(seed + 7), r = rng(seed + 3);
   const height = (x, z) => {
     const d = Math.hypot(x - centre.x, z - centre.z);
-    const rise = smooth(inner + 4, inner + 45, d);   // flat by the garden, rolling further out
-    return -0.06 + rise * (fbm(x * 0.012, z * 0.012) * 16 - 3 + fbm(x * 0.045, z * 0.045, 3) * 3.5) + smooth(90, outer, d) * 10;
+    const rise = smooth(near + 4, near + 45, d);   // flat by the garden, rolling further out
+    const h = -0.06 + rise * (fbm(x * 0.012, z * 0.012) * 16 - 3 + fbm(x * 0.045, z * 0.045, 3) * 3.5) + smooth(90, outer, d) * 10;
+    const k = keepOut(x, z); return h + (-0.04 - h) * k;
   };
+  const mown = new THREE.Color(0x5c8a36);
   // ---- terrain: a polar grid (dense near, sparse far), vertex coloured
   const NR = 70, NA = 160, pos = [], col = [], idx = [];
   const meadow = [new THREE.Color(0x5f8a3a), new THREE.Color(0x6f9640), new THREE.Color(0x4f7a34), new THREE.Color(0xa7a456), new THREE.Color(0x7f8f3e), new THREE.Color(0x6a5a3e)];
@@ -39,6 +44,7 @@ export function buildCountryside(group, { centre = new THREE.Vector3(), inner = 
       c.copy(meadow[Math.min(meadow.length - 1, Math.floor(pick * pick * meadow.length * 1.15))]);
       const edge = Math.min(fx - px, 1 - (fx - px), fz - pz, 1 - (fz - pz));
       c.lerp(hedge, smooth(0.06, 0.0, edge) * 0.85);
+      c.lerp(mown, Math.max(keepOut(x, z), 1 - smooth(near - 4, near + 6, rad)));   // mown grass by the house / village
       c.multiplyScalar(0.85 + fbm(x * 0.15, z * 0.15, 2) * 0.3);   // texture within a field
       col.push(c.r, c.g, c.b);
     }
@@ -65,9 +71,10 @@ export function buildCountryside(group, { centre = new THREE.Vector3(), inner = 
   const byName = n => sets.find(s => s.kd.name === n) || sets[0];
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), tc = new THREE.Color();
   const tints = [0xf2f8e8, 0xe2eed0, 0xf8f4d8, 0xd8e6c8, 0xeef2d0, 0xe0e8c0];   // per-tree foliage shade (x vertex colour)
-  const place = (x, z, kindName, scale = 1) => {
+  const place = (x, z, kindName, scale = 1, exact = false) => {
     const set = byName(kindName); if (set.n >= CAP) return;
-    const d = Math.hypot(x - centre.x, z - centre.z); if (d < inner + 14 || d > outer - 4) return;
+    const d = Math.hypot(x - centre.x, z - centre.z);
+    if (!exact && (d < near + 14 || d > outer - 4 || keepOut(x, z) > 0.02)) return;
     const k = scale * (0.8 + r() * 0.4);
     s.set(k * (0.9 + r() * 0.2), k * (0.9 + r() * 0.25), k * (0.9 + r() * 0.2));
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6.28);
@@ -77,16 +84,17 @@ export function buildCountryside(group, { centre = new THREE.Vector3(), inner = 
     set.n++;
   };
   for (let c2 = 0; c2 < 40; c2++) {   // copses
-    const a = r() * 6.28, d = inner + 26 + r() * (outer - inner - 40), cx = centre.x + Math.cos(a) * d, cz = centre.z + Math.sin(a) * d;
+    const a = r() * 6.28, d = near + 26 + r() * (outer - near - 40), cx = centre.x + Math.cos(a) * d, cz = centre.z + Math.sin(a) * d;
     const n = 6 + Math.floor(r() * 12), spread = 5 + r() * 9;
     for (let i = 0; i < n; i++) place(cx + (r() - 0.5) * spread * 2, cz + (r() - 0.5) * spread * 2, r() < 0.2 ? 'conifer' : r() < 0.5 ? 'broadleaf0' : 'broadleaf1');
   }
   for (let i = 0; i < 2600; i++) {   // hedgerow trees along the field edges
-    const a = r() * 6.28, d = inner + 14 + r() * (outer - inner - 18), x = centre.x + Math.cos(a) * d, z = centre.z + Math.sin(a) * d;
+    const a = r() * 6.28, d = near + 14 + r() * (outer - near - 18), x = centre.x + Math.cos(a) * d, z = centre.z + Math.sin(a) * d;
     const wx = x + fbm(x * 0.02, z * 0.02) * 30, wz = z + fbm(z * 0.02 + 9, x * 0.02) * 30;
     const fx = wx / 26, fz = wz / 20, edge = Math.min(fx - Math.floor(fx), 1 - (fx - Math.floor(fx)), fz - Math.floor(fz), 1 - (fz - Math.floor(fz)));
     if (edge < 0.035 && r() < 0.45) { const p = r(); place(x, z, p < 0.6 ? 'hedgetree' : p < 0.9 ? 'broadleaf' + (r() < 0.5 ? 0 : 1) : 'poplar'); }
   }
+  for (const t of extraTrees) place(t.x, t.z, t.kind, t.scale ?? 1, true);
   for (const st of sets) {
     for (const im of [st.leaves, st.wood]) { im.count = st.n; im.instanceMatrix.needsUpdate = true; }
     if (st.leaves.instanceColor) st.leaves.instanceColor.needsUpdate = true;
