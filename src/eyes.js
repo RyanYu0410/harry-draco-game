@@ -118,6 +118,94 @@ function lidMargins(character, eyes) {
   console.info(`[eyes] ${tagged} lid-margin verts retextured`);
 }
 
+// Eyelid shells (the blink on the parts-generated heads). The fitted blink shapes barely moved these sculpted lids,
+// and deforming the face's lids per head tore them. Instead each eye gets a thin skin-coloured shell just outside the
+// eyeball (and its corneal bulge), spanning the eye's width. Open, its lower edge is tucked up under the upper lid;
+// a blink rotates it down about the eye's horizontal axis until the edge passes the lower lid. The opening's upper and
+// lower edges are measured from the Face surface at load; the colour is sampled from the face texture just above the
+// eye; a darker band along the edge reads as the lash line.
+function lidShells(character, eyes, face) {
+  let faceMesh = null; character.model.traverse(o => { if (o.isMesh && o.name === 'Face') faceMesh = o; });
+  if (!faceMesh || !face) return null;
+  character.model.updateMatrixWorld(true);
+  const P = faceMesh.geometry.attributes.position, UV = faceMesh.geometry.attributes.uv, M = faceMesh.matrixWorld;
+  const deg = Math.PI / 180, v = new THREE.Vector3();
+  // the face texture, small, for sampling skin colour
+  let px = null, S = 256;
+  try {
+    const img = faceMesh.material.map?.image;
+    if (img) { const cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, S, S); px = g.getImageData(0, 0, S, S).data; }
+  } catch { px = null; }
+  const shells = {};
+  for (const e of eyes) {
+    const side = e.name.endsWith('L') ? 'L' : 'R';
+    const c = e.getWorldPosition(new THREE.Vector3());
+    e.geometry.computeBoundingSphere();
+    const r = e.geometry.boundingSphere.radius * new THREE.Vector3().setFromMatrixScale(e.matrixWorld).x / 1.0425;
+    // the opening at the eye's centre: biggest gap in elevation among face vertices near the ball, in front of it
+    const col = [], lidSkin = [];
+    for (let i = 0; i < P.count; i++) {
+      v.fromBufferAttribute(P, i).applyMatrix4(M).sub(c);
+      const dist = v.length();
+      if (Math.abs(v.x) > 0.35 * r || v.z < -0.2 * r || dist < 0.75 * r || dist > 1.5 * r) continue;
+      col.push([Math.atan2(v.y, v.z), i]);
+    }
+    col.sort((a, b) => a[0] - b[0]);
+    let up = 25 * deg, lo = -22 * deg, best = 6 * deg;
+    for (let j = 0; j + 1 < col.length; j++) { const g = col[j + 1][0] - col[j][0], mid = (col[j][0] + col[j + 1][0]) / 2; if (mid > -45 * deg && mid < 40 * deg && g > best) { best = g; lo = col[j][0]; up = col[j + 1][0]; } }
+    // skin colour: the upper cheek just below the eye (right above the opening is painted lash line / eyeshadow),
+    // the median by brightness, a touch darker for the lid
+    const samples = [];
+    if (px && UV) for (let i = 0; i < P.count; i++) {
+      v.fromBufferAttribute(P, i).applyMatrix4(M).sub(c);
+      if (Math.abs(v.x) > 0.6 * r || v.z < 0) continue;
+      const phi = Math.atan2(v.y, v.z), dist = v.length();
+      if (phi < lo - 34 * deg || phi > lo - 14 * deg || dist > 1.9 * r) continue;
+      const x = Math.min(S - 1, Math.max(0, Math.floor(UV.getX(i) * S))), y = Math.min(S - 1, Math.max(0, Math.floor(UV.getY(i) * S)));
+      const k = (y * S + x) * 4; samples.push([px[k], px[k + 1], px[k + 2]]);
+    }
+    samples.sort((a, b) => (a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2]));
+    const med = samples[Math.floor(samples.length * 0.55)];
+    const skin = med ? new THREE.Color().setRGB(med[0] / 255 * 0.9, med[1] / 255 * 0.88, med[2] / 255 * 0.88, THREE.SRGBColorSpace) : new THREE.Color(0xc89a86);
+    // the shell: from 85 deg elevation down to the opening's upper edge, across +-70 deg, outside the cornea
+    const R = r * 1.14, top = 5 * deg, edgeTheta = Math.PI / 2 - up;   // clear of the corneal bulge as the eye turns
+    const geo = new THREE.SphereGeometry(R, 32, 10, Math.PI / 2 - 1.48, 2.96, top, Math.max(0.2, edgeTheta - top));   // +-85 deg: reaches both corners
+    const mat = new THREE.MeshStandardMaterial({ color: skin, roughness: 0.6, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 0.5 });
+    mat.onBeforeCompile = sh => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        // lash line along the lower edge, a soft crease shadow higher up
+        diffuseColor.rgb *= mix(0.28, 1.0, smoothstep(0.0, 0.16, vUv.y)) * mix(1.0, 0.86, smoothstep(0.55, 0.85, vUv.y));`)
+        .replace('#include <common>', '#include <common>\nvarying vec2 vUv;');
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vUv;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvUv = uv;');
+    };
+    // (no shadows: inside the head's own shadow volume the lid went near black)
+    const shell = new THREE.Mesh(geo, mat); shell.castShadow = false; shell.receiveShadow = false; shell.name = 'Lid_' + side;
+    const g = new THREE.Group(); g.position.copy(c); g.add(shell);
+    character.model.add(g); g.updateMatrixWorld(true);
+    e.parent.attach(g);   // ride the head (not the eye's own gaze rotation)
+    // (the lower edge can measure high — glasses, lashes; a closed lid must always pass it, it tucks under the lower lid)
+    shells[side] = { g, baseQ: g.quaternion.clone(), open: -6 * deg, closed: (up - Math.min(lo, -18 * deg)) + 14 * deg, cur: 0 };
+    console.info(`[eyes] lid ${side}: opening ${(up / deg).toFixed(0)}..${(lo / deg).toFixed(0)} deg, skin ${skin.getHexString()}`);
+  }
+  if (!Object.keys(shells).length) return null;
+  // one lid colour per face: the two eyes' samples averaged, a little darker and less saturated than the cheek
+  // (a lit lid in front of the eye catches more light than the cheek it was sampled from)
+  const cols = Object.values(shells).map(L => L.g.children[0].material.color);
+  const avg = cols.reduce((a, b) => a.add(b), new THREE.Color(0, 0, 0)).multiplyScalar(1 / cols.length);
+  const hsl = {}; avg.getHSL(hsl); avg.setHSL(hsl.h, hsl.s * 0.8, hsl.l * 0.86);
+  for (const col of cols) col.copy(avg);
+  face.lidsExternal = true;
+  const q = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0);
+  return {
+    update() {
+      for (const [s, L] of Object.entries(shells)) {
+        const a = L.open + (face.lid[s] ?? 0) * (L.closed - L.open);
+        L.g.quaternion.copy(L.baseQ).multiply(q.setFromAxisAngle(X, a));
+      }
+    },
+  };
+}
+
 export function setupEyes(character) {
   const eyes = [];
   let lashes = null;
@@ -141,6 +229,10 @@ export function setupEyes(character) {
   // painted-eye builds only: a parts-generated head (mesh "body_parts") has sculpted, properly textured lids
   let parts = false; character.model.traverse(o => { if (o.name === 'body_parts') parts = true; });
   if (!parts) lidMargins(character, eyes);
+  // parts-generated heads: real eyelid shells for blinking; their lashes are painted in the texture, so the separate
+  // lash strips (which tore when the lids moved) are not shown
+  const lids = parts ? lidShells(character, eyes, character.face) : null;
+  if (lids && lashes) lashes.visible = false;
   const rig = eyes.map(e => {
     // seat the ball 1 mm deeper so the lids wrap it and the cornea stays inside them as it turns
     const wp = e.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0, -0.001));
@@ -177,6 +269,7 @@ export function setupEyes(character) {
         const want = f.clone().applyAxisAngle(upL, r.yaw).applyAxisAngle(side, -r.pitch);
         r.e.quaternion.copy(r.restQ).multiply(new THREE.Quaternion().setFromUnitVectors(f, want.normalize()));
       }
+      lids?.update();
     },
   };
 }

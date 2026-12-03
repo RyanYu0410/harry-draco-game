@@ -499,5 +499,6 @@ function frame() {
   requestAnimationFrame(frame);
 }
 window.__game = { scene, camera, renderer, harry, draco, lib, magic, wyrm, story, hWand, dWand, voice, ui, rig, nav, dracoAI, dFollow, get crowd() { return crowd; }, view(y, p, d) { yaw = y; pitch = p; dist = d; rig.snap(); } };
+if (Q.get('facetest')) import('./facetest.js').then(m => m.installFaceTest(window.__game, THREE));   // dev: close-up face posing
 requestAnimationFrame(frame);
 story.start(LEVEL === 'library' ? Q.get('chapter') || 'intro' : undefined);

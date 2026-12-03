@@ -12,6 +12,18 @@ const LOOK = {
 export function setupMouth(character) {
   const parts = [];
   character.model.traverse(o => { if (o.isMesh && o.name.startsWith('Mouth')) parts.push(o); });
+  // The fitted mouth interior sat a little wide and forward for these heads (back teeth showed at the lip corners):
+  // narrow it 10% about its centre and set it 2 mm further back (positions and the morphs' x).
+  let cx = 0, n = 0;
+  for (const o of parts) { const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i++) { cx += P.getX(i); n++; } }
+  cx /= Math.max(1, n);
+  for (const o of parts) {
+    const P = o.geometry.attributes.position;
+    for (let i = 0; i < P.count; i++) { P.setX(i, cx + (P.getX(i) - cx) * 0.9); P.setZ(i, P.getZ(i) - 0.002); }
+    P.needsUpdate = true;
+    for (const A of o.geometry.morphAttributes.position || []) { for (let i = 0; i < A.count; i++) A.setX(i, A.getX(i) * 0.9); A.needsUpdate = true; }
+    o.geometry.computeBoundingSphere();
+  }
   for (const o of parts) {
     const old = o.material, look = LOOK[old?.name] || LOOK.MouthGums;
     o.material = new THREE.MeshPhysicalMaterial({
@@ -19,6 +31,20 @@ export function setupMouth(character) {
       vertexColors: !!o.geometry.attributes.color, side: THREE.DoubleSide,
       envMapIntensity: (old?.envMapIntensity ?? 0.6) * 0.6,
     });
+    if (old?.name === 'MouthTeeth') {
+      // the teeth come with full roots, which poked through the lips at the corners: draw only the crowns, a band
+      // either side of where the upper and lower teeth meet (tested on the rest-pose position, so it rides the jaw)
+      const P = o.geometry.attributes.position; let y0 = Infinity, y1 = -Infinity;
+      for (let i = 0; i < P.count; i++) { y0 = Math.min(y0, P.getY(i)); y1 = Math.max(y1, P.getY(i)); }
+      const mid = (y0 + y1) / 2, band = Math.min(0.0095, (y1 - y0) * 0.24);
+      o.material.onBeforeCompile = sh => {
+        sh.uniforms.uMid = { value: mid }; sh.uniforms.uBand = { value: band };
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vRestY;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRestY = position.y;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vRestY; uniform float uMid; uniform float uBand;')
+          .replace('void main() {', 'void main() {\n  if (abs(vRestY - uMid) > uBand) discard;');
+      };
+      o.material.customProgramCacheKey = () => 'teethCrowns' + mid.toFixed(5) + band.toFixed(5);   // per head (own band)
+    }
     o.castShadow = false; o.receiveShadow = true;
     old?.dispose?.();
   }

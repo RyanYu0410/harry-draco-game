@@ -140,7 +140,7 @@ export function createCottageStory(g) {
     talk() {
       ui.objective(''); S.locked = true; dracoAI.mode = 'hold';
       g.cinema.play([
-        { who: 'Draco', text: 'Oh, you\'re a lifesaver.', face: 'smile', secs: 2.2, shot: 'two', action: () => { drop(mugD); hold(draco, 'cottage_mug', 0.11, 'Left').then(it => mugD = it); } },
+        { who: 'Draco', text: 'Oh, you\'re a lifesaver.', face: 'smile', secs: 2.2, shot: 'two', action: () => { drop(mugD); drop(dCan); dCan = null; hold(draco, 'cottage_mug', 0.11, 'Left').then(it => mugD = it); } },   // (she sets the can down to take the tea)
         { who: 'Harry', text: 'You\'ve been up since six, haven\'t you?', face: 'smile', secs: 2.8, shot: 'ots' },
         { who: 'Draco', text: 'Half five. The roses don\'t water themselves.', face: 'smirk', react: 'smile', secs: 3.2, gesture: 'talk_hands' },
         { who: 'Harry', text: 'They might. If you asked them nicely.', face: 'smirk', secs: 2.8, shot: 'close' },
@@ -153,6 +153,7 @@ export function createCottageStory(g) {
       ui.objective('Take the watering can by the door &nbsp;<b>E</b>');
       // the mugs go on the bench for later
       drop(mugH); drop(mugD); mugH = mugD = null;
+      if (!dCan) hold(draco, 'watering_can', 0.42).then(it => { dCan = it; });   // she picks her can back up
       dracoTask = { i: 0, t: 0 };
     },
     bench() {

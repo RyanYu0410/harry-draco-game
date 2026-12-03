@@ -93,7 +93,7 @@ export async function loadCharacter(url, { idle = ['idle_calm', 'look_around'], 
   let oneShot = null, prevShot = null;
   const subCache = new Map();
   const face = createFace(model);
-  const eyes = setupEyes({ model, root });   // real eyeballs + lashes, if this build has them (bind pose here)
+  const eyes = setupEyes({ model, root, face });   // real eyeballs (+ eyelid shells / lashes), if this build has them (bind pose here)
   console.info('[char]', url, face ? `face rig: ${Object.keys(face.mesh.morphTargetDictionary).length} expressions` : 'no face rig');
   const bone = n => model.getObjectByName('mixamorig' + n);
 

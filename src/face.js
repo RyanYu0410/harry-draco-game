@@ -24,6 +24,7 @@ export function createFace(model) {
   model.traverse(o => { if (o.isMesh && o.morphTargetDictionary && 'eyeBlink_L' in o.morphTargetDictionary && (!mesh || o.name.startsWith('Face') || Object.keys(o.morphTargetDictionary).length > Object.keys(mesh.morphTargetDictionary).length && !mesh.name.startsWith('Face'))) mesh = o; });
   if (!mesh) return null;
   const dict = mesh.morphTargetDictionary, inf = mesh.morphTargetInfluences;
+  const blinkGain = { L: 1, R: 1 };   // (eyelid shells in eyes.js do the blinking on these heads; see lidsExternal)
   // other meshes sharing the face's morph names (the mouth interior: teeth, gums, tongue) follow the same weights
   const followers = [];
   model.traverse(o => {
@@ -49,8 +50,12 @@ export function createFace(model) {
   let blinkT = 1 + Math.random() * 3, blink = 0, blinkPhase = -1, doubleBlink = false;
   let emotion = 'neutral', emoW = 0, hold = 0, t = Math.random() * 10, flinch = 0;
   const set = (target, n, v) => { if (n in dict) target[n] = (target[n] || 0) + v; };
+  const lid = { L: 0, R: 0 };
   return {
-    mesh,
+    mesh, blinkGain, lid,
+    // set by eyes.js when it built eyelid shells: the Face's own blink morphs then stay at 0 and the shells close
+    // by `lid` (0 open .. 1 closed, including the relaxed resting lid and squints)
+    lidsExternal: false,
     setEmotion(name, secs = 4) { if (EMOTIONS[name]) { emotion = name; hold = secs; } },
     flinch() { flinch = 1; },
     // ctx: { speaking, emotion (persistent default), mood: 0..1 intensity }
@@ -99,7 +104,10 @@ export function createFace(model) {
       }
       // relaxed lids: the upper lid rests just over the top of the iris (open fully it reads as a stare)
       const rest = (ctx.lidRest ?? REST_LID) * (1 - (target.eyeWide_L || 0));
-      set(target, 'eyeBlink_L', Math.max(blink, rest)); set(target, 'eyeBlink_R', Math.max(blink, rest));
+      // squints narrow the eye too (as lid closure); wide eyes open past rest
+      const sq = s => 0.35 * (target['eyeSquint_' + s] || 0);
+      lid.L = Math.min(1, Math.max(blink, rest + sq('L'))); lid.R = Math.min(1, Math.max(blink, rest + sq('R')));
+      if (!this.lidsExternal) { set(target, 'eyeBlink_L', lid.L * blinkGain.L); set(target, 'eyeBlink_R', lid.R * blinkGain.R); }
       // hit flinch
       if (flinch > 0) { flinch = Math.max(0, flinch - dt * 2.5); for (const [n, v] of Object.entries(EMOTIONS.pain)) set(target, n, v * flinch); }
       // smooth toward the target (fast for blinks and speech, slower for expressions)
