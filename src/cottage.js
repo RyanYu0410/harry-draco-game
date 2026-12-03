@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createProps, tileWall, tileFloor } from './props.js';
 import { createSky } from './sky.js';
+import { buildCountryside } from './landscape.js';
 
 const IN = { x0: -5, x1: 5, z0: -4, z1: 4, h: 3.2 };
 const GARDEN = { x0: -6.5, x1: 18, z0: -6.5, z1: 6.5 };
@@ -60,7 +61,8 @@ export function buildCottage(scene) {
   const grass = new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.95 });
 
   // ---------------- ground, floor, walls (door gap east, window gaps south)
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), grass); ground.rotation.x = -Math.PI / 2; ground.position.set(6, -0.01, 0); ground.receiveShadow = true; g.add(ground);
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(27, 64), grass); ground.rotation.x = -Math.PI / 2;   // the countryside (landscape.js) continues beyond
+  ground.position.set(6, -0.01, 0); ground.receiveShadow = true; g.add(ground);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(IN.x1 - IN.x0, IN.z1 - IN.z0), planks); floor.rotation.x = -Math.PI / 2; floor.position.y = 0.005; floor.receiveShadow = true; g.add(floor);
   const t = 0.3, H = IN.h;
   box(IN.x1 - IN.x0 + 2 * t, H, t, plaster, 0, H / 2, IN.z0 - t / 2, { collide: true });          // north (hearth)
@@ -252,12 +254,10 @@ export function buildCottage(scene) {
   });
   // ---------------- sky dome + morning light
   // physically scattered morning sky (sky.js) from the same sun as the light below, with fair-weather cloud
-  g.add(createSky({ sunDir: new THREE.Vector3(8, 11, 16), turbidity: 3.5, rayleigh: 1.5, mie: 0.003, mieG: 0.88, exposure: 0.3, clouds: 0.58, cloudScale: 2.0,
-    haze: 0xf2dcc0, hazeAmount: 0.7, radius: 60 }));
-  for (let i = 0; i < 6; i++) {   // soft hills on the horizon
-    const hill = new THREE.Mesh(new THREE.SphereGeometry(12 + r() * 8, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x7fa06a, roughness: 1 }));
-    const a = i / 6 * Math.PI * 2; hill.position.set(6 + Math.cos(a) * 45, -6, Math.sin(a) * 45); hill.scale.y = 0.6; g.add(hill);
-  }
+  g.add(createSky({ sunDir: new THREE.Vector3(8, 11, 16), turbidity: 3.5, rayleigh: 1.5, mie: 0.002, mieG: 0.93, exposure: 0.3, clouds: 0.58, cloudScale: 2.0,
+    haze: 0xcfdae4, hazeAmount: 0.85, radius: 60 }));
+  // rolling fields, hedgerows and copses out to the far plane (landscape.js), instead of dome hills on a flat plane
+  buildCountryside(g, { centre: new THREE.Vector3(6, 0, 0), inner: 26, outer: 145, seed: 5 });
   const sun = new THREE.DirectionalLight(0xffe2b0, 4.2);
   sun.position.set(10, 11, 16); sun.target.position.set(2, 0, 0); sun.castShadow = true;
   sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
@@ -269,8 +269,8 @@ export function buildCottage(scene) {
   const shaftMat = new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
     map: canvasTex(64, 256, (c, w, h) => { const gr = c.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = gr; c.fillRect(0, 0, w, h); }, { srgb: false }) });
   for (const [a, b] of wins) { const s = new THREE.Mesh(new THREE.PlaneGeometry(b - a, 3.2), shaftMat); s.position.set((a + b) / 2 - 0.4, 1.2, IN.z1 - 1.0); s.rotation.set(0.95, -0.35, 0); g.add(s); }
-  scene.fog = new THREE.Fog(0xf2dcc0, 30, 90);
-  scene.background = new THREE.Color(0xf2dcc0);
+  scene.fog = new THREE.Fog(0xcfdae4, 25, 165);   // aerial perspective: distant land goes blue-white, as the sky's horizon
+  scene.background = new THREE.Color(0xcfdae4);
 
   // dust in the sunbeams + garden pollen
   const N = 900, pos = new Float32Array(N * 3), seed = new Float32Array(N);

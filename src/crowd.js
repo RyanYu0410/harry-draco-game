@@ -17,11 +17,16 @@ import { findLoop, makeLoop, strideSpeed } from './character.js';
 const loader = new GLTFLoader();
 const FPS = 30;
 
-function inPlace(clip) {   // strip the hips' horizontal travel; return the clip's speed (m/s)
+// strip the hips' horizontal travel; return the clip's speed (m/s). The hips are pinned to their bind-pose x/z
+// (`rest`), not the clip's first frame: a loop cut from the middle of a walk starts metres from the origin, which
+// drew walking students ~2.5 m ahead of where they really were (through columns and walls) and made them jump back
+// when they stopped.
+function inPlace(clip, rest) {
   const tr = clip.tracks.find(t => /Hips\.position$/.test(t.name)); if (!tr) return 0;
   const v = tr.values, n = v.length / 3;
   const sp = Math.hypot(v[(n - 1) * 3] - v[0], v[(n - 1) * 3 + 2] - v[2]) / Math.max(1e-3, tr.times[n - 1] - tr.times[0]);
-  for (let i = 0; i < n; i++) { v[i * 3] = v[0]; v[i * 3 + 2] = v[2]; }
+  const x0 = rest ? rest.x : v[0], z0 = rest ? rest.z : v[2];
+  for (let i = 0; i < n; i++) { v[i * 3] = x0; v[i * 3 + 2] = z0; }
   return sp;
 }
 
@@ -70,6 +75,7 @@ async function loadKind(url) {
     g.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; o.material.envMapIntensity = 0.5; } });
     setupSkin({ model: g.scene }, { height: 1.7 });   // the same skin shading and micro detail as the heroes (shared by every clone)
     const clips = {}, speeds = {};
+    let hipsRest = null; g.scene.traverse(o => { if (!hipsRest && o.isBone && /Hips$/.test(o.name)) hipsRest = o.position.clone(); });
     for (const c of g.animations) {
       let cl = c;
       // locomotion: a pose-matched loop from the steady middle stretch, closed exactly (no pop at the wrap)
@@ -78,7 +84,7 @@ async function loadKind(url) {
         const [a, b] = findLoop(mixer, g.scene, c, { from: 1.0, to: c.duration - 0.6, minLen: 0.6, maxLen: 2.4 });
         cl = makeLoop(c, c.name, a, b);
       }
-      speeds[c.name] = inPlace(cl);
+      speeds[c.name] = inPlace(cl, hipsRest);
       if (cl.userData?.speed) {
         // the feet's own ground speed (the body is then moved exactly as fast as the planted foot slides back)
         const s = strideSpeed(new THREE.AnimationMixer(g.scene), g.scene, cl);
@@ -202,9 +208,10 @@ export async function createCrowd(scene, lib, { kinds = ['npc_student_a', 'npc_s
             else ag.root.position.addScaledVector(new THREE.Vector3(Math.sin(ag.root.rotation.y), 0, Math.cos(ag.root.rotation.y)), ag.speed * dt);
           } else {
             play(ag, 'npc_walk_a', 0.4);
-            // corners are rounded: the next waypoint is taken 1.2 m before reaching this one (a stop waits for arrival)
+            // corners are rounded a little: the next waypoint is taken 0.7 m before reaching this one (more cut the
+            // arcade's corner columns); a stop waits for arrival
             const stopHere = ag.stopNext ??= Math.random() < 0.25;
-            if (steer(ag, ag.path[ag.pi], speedOf(ag, ag.curName) * ag.rate, dt, others, stopHere ? 0.4 : 1.2)) {
+            if (steer(ag, ag.path[ag.pi], speedOf(ag, ag.curName) * ag.rate, dt, others, stopHere ? 0.4 : 0.7)) {
               ag.pi = (ag.pi + 1) % ag.path.length; if (stopHere) ag.wait = 2 + Math.random() * 4; ag.stopNext = null;
             }
           }
