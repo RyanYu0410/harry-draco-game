@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createProps, tileWall, tileFloor } from './props.js';
 import { createSky } from './sky.js';
-import { buildCountryside } from './landscape.js';
+import { buildCountryside, addMist } from './landscape.js';
 
 const IN = { x0: -5, x1: 5, z0: -4, z1: 4, h: 3.2 };
 const GARDEN = { x0: -6.5, x1: 18, z0: -6.5, z1: 6.5 };
@@ -252,25 +252,29 @@ export function buildCottage(scene) {
     o.scale.setScalar(s); o.traverse(m => { if (m.isMesh) { m.castShadow = true; m.material = m.material.clone(); m.material.envMapIntensity = 0.7; } });
     const w = new THREE.Group(); w.add(o); return w;
   });
-  // ---------------- sky dome + morning light
-  // physically scattered morning sky (sky.js) from the same sun as the light below, with fair-weather cloud
-  g.add(createSky({ sunDir: new THREE.Vector3(8, 11, 16), turbidity: 3.5, rayleigh: 1.5, mie: 0.002, mieG: 0.93, exposure: 0.3, clouds: 0.58, cloudScale: 2.0,
-    haze: 0xcfdae4, hazeAmount: 0.85, radius: 60 }));
+  // ---------------- sky dome + dawn light
+  // dawn: the sun just up (~7 deg) in the east-south-east, so it still pours in through the south windows. Warm
+  // orange key light with long shadows, a cool blue-lilac sky away from it, a warm band along the horizon its side,
+  // and mist lying in the valleys of the fields.
+  const DAWN = new THREE.Vector3(0.8, 0.12, 0.55).normalize();
+  g.add(createSky({ sunDir: DAWN, turbidity: 5, rayleigh: 2.2, mie: 0.0028, mieG: 0.94, exposure: 0.62, clouds: 0.46, cloudScale: 2.0,
+    tint: 0xfff0f2, glow: 0xb85a38, haze: 0xc4b9c6, hazeAmount: 0.85, radius: 60 }));
   // rolling fields, hedgerows and copses out to the far plane (landscape.js), instead of dome hills on a flat plane
   buildCountryside(g, { centre: new THREE.Vector3(6, 0, 0), inner: 26, outer: 145, seed: 5 });
-  const sun = new THREE.DirectionalLight(0xffe2b0, 4.2);
-  sun.position.set(10, 11, 16); sun.target.position.set(2, 0, 0); sun.castShadow = true;
-  sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
-  Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 14, bottom: -14, near: 1, far: 60 });
+  addMist(g, { centre: new THREE.Vector3(6, 0, 0), inner: 34, outer: 150, color: 0xe8d4cc, sunDir: DAWN });
+  const sun = new THREE.DirectionalLight(0xffa868, 3.8);
+  sun.target.position.set(6, 0, 0); sun.position.copy(sun.target.position).addScaledVector(DAWN, 45); sun.castShadow = true;
+  sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
+  Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 12, bottom: -12, near: 5, far: 100 });
   g.add(sun, sun.target);
-  const hemi = new THREE.HemisphereLight(0xbfd8ff, 0x6a7a4a, 0.7); g.add(hemi);
-  const indoorFill = new THREE.PointLight(0xffe8c8, 1.1, 9, 2); indoorFill.position.set(0, 2.6, 0.5); g.add(indoorFill);
+  const hemi = new THREE.HemisphereLight(0x8ea2cc, 0x5a5044, 0.6); g.add(hemi);   // cool sky fill: shade reads blue at dawn
+  const indoorFill = new THREE.PointLight(0xffd8b0, 0.8, 9, 2); indoorFill.position.set(0, 2.6, 0.5); g.add(indoorFill);
   // sun shafts through the two south windows
-  const shaftMat = new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  const shaftMat = new THREE.MeshBasicMaterial({ color: 0xffb878, transparent: true, opacity: 0.15, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
     map: canvasTex(64, 256, (c, w, h) => { const gr = c.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = gr; c.fillRect(0, 0, w, h); }, { srgb: false }) });
   for (const [a, b] of wins) { const s = new THREE.Mesh(new THREE.PlaneGeometry(b - a, 3.2), shaftMat); s.position.set((a + b) / 2 - 0.4, 1.2, IN.z1 - 1.0); s.rotation.set(0.95, -0.35, 0); g.add(s); }
-  scene.fog = new THREE.Fog(0xcfdae4, 25, 165);   // aerial perspective: distant land goes blue-white, as the sky's horizon
-  scene.background = new THREE.Color(0xcfdae4);
+  scene.fog = new THREE.Fog(0xc4b9c6, 20, 280);   // dawn air: distant land fades into a lilac-grey haze, as the sky's horizon
+  scene.background = new THREE.Color(0xc4b9c6);
 
   // dust in the sunbeams + garden pollen
   const N = 900, pos = new Float32Array(N * 3), seed = new Float32Array(N);

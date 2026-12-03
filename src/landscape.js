@@ -3,6 +3,7 @@
 // Seen through the level's fog it reads as land fading into the air, instead of dome hills on a flat plane.
 //   buildCountryside(group, { centre, inner, outer, seed })
 import * as THREE from 'three';
+import { createTreeKinds, leafMaterial, woodMaterial } from './trees.js';
 
 function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 // smooth value noise / fbm (CPU, for heights and field colours)
@@ -53,38 +54,75 @@ export function buildCountryside(group, { centre = new THREE.Vector3(), inner = 
   const land = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }));
   land.receiveShadow = true; land.name = 'countryside'; group.add(land);
 
-  // ---- trees: copses and hedgerow trees, as lumpy crowns on short trunks (instanced)
-  const blob = new THREE.SphereGeometry(1, 14, 10);   // smooth (indexed) crown, made lumpy below
-  { const p = blob.attributes.position; const v = new THREE.Vector3();   // lumpy crowns
-    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); v.multiplyScalar(0.85 + 0.3 * fbm(v.x * 2 + 4, v.z * 2 + v.y * 3, 2)); p.setXYZ(i, v.x, v.y, v.z); }
-    blob.computeVertexNormals(); }
-  const N = 1400, trees = new THREE.InstancedMesh(blob, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }), N);
-  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.16, 1, 6).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0x3a2c20, roughness: 1 }), N);
+  // ---- trees (trees.js): leaf-cluster crowns on trunks and limbs, several species, instanced per species.
+  // Copses are mostly broadleaf with a few conifers; hedgerows carry small hedge trees, broadleaf and the odd poplar.
+  const kinds = createTreeKinds(seed + 11), leafMat = leafMaterial(), barkMat = woodMaterial(), CAP = 700;
+  const sets = kinds.map(kd => {
+    const leaves = new THREE.InstancedMesh(kd.leaves, leafMat, CAP), wood = new THREE.InstancedMesh(kd.wood, barkMat, CAP);
+    leaves.name = 'tree_' + kd.name; leaves.castShadow = false; leaves.receiveShadow = true; wood.receiveShadow = true;
+    group.add(leaves, wood); return { kd, leaves, wood, n: 0 };
+  });
+  const byName = n => sets.find(s => s.kd.name === n) || sets[0];
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), tc = new THREE.Color();
-  const greens = [0x2e4a24, 0x3a5a2a, 0x445f2c, 0x34502a, 0x506a30];
-  let k = 0;
-  const place = (x, z, size) => {
-    if (k >= N) return;
-    const d = Math.hypot(x - centre.x, z - centre.z); if (d < inner + 6 || d > outer - 5) return;
-    s.set(size * (0.9 + r() * 0.4), size * (0.8 + r() * 0.5), size * (0.9 + r() * 0.4));
+  const tints = [0xf2f8e8, 0xe2eed0, 0xf8f4d8, 0xd8e6c8, 0xeef2d0, 0xe0e8c0];   // per-tree foliage shade (x vertex colour)
+  const place = (x, z, kindName, scale = 1) => {
+    const set = byName(kindName); if (set.n >= CAP) return;
+    const d = Math.hypot(x - centre.x, z - centre.z); if (d < inner + 14 || d > outer - 4) return;
+    const k = scale * (0.8 + r() * 0.4);
+    s.set(k * (0.9 + r() * 0.2), k * (0.9 + r() * 0.25), k * (0.9 + r() * 0.2));
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6.28);
-    m.compose(new THREE.Vector3(x, height(x, z) + s.y * 1.1, z), q, s);   // crown raised a little: reads as trees, not bushes
-    trunks.setMatrixAt(k, new THREE.Matrix4().compose(new THREE.Vector3(x, height(x, z) - 0.2, z), q, new THREE.Vector3(size * 0.9, s.y * 1.3, size * 0.9)));
-    trees.setMatrixAt(k, m); trees.setColorAt(k, tc.set(greens[Math.floor(r() * greens.length)]).multiplyScalar(0.85 + r() * 0.3)); k++;
+    m.compose(new THREE.Vector3(x, height(x, z) - 0.15, z), q, s);
+    set.leaves.setMatrixAt(set.n, m); set.wood.setMatrixAt(set.n, m);
+    set.leaves.setColorAt(set.n, tc.set(tints[Math.floor(r() * tints.length)]).multiplyScalar(0.9 + r() * 0.2));
+    set.n++;
   };
-  for (let c2 = 0; c2 < 38; c2++) {   // copses
-    const a = r() * 6.28, d = inner + 30 + r() * (outer - inner - 45), cx = centre.x + Math.cos(a) * d, cz = centre.z + Math.sin(a) * d;
-    const n = 10 + Math.floor(r() * 22), spread = 4 + r() * 8;
-    for (let i = 0; i < n; i++) place(cx + (r() - 0.5) * spread * 2, cz + (r() - 0.5) * spread * 2, 1.5 + r() * 1.5);
+  for (let c2 = 0; c2 < 40; c2++) {   // copses
+    const a = r() * 6.28, d = inner + 26 + r() * (outer - inner - 40), cx = centre.x + Math.cos(a) * d, cz = centre.z + Math.sin(a) * d;
+    const n = 6 + Math.floor(r() * 12), spread = 5 + r() * 9;
+    for (let i = 0; i < n; i++) place(cx + (r() - 0.5) * spread * 2, cz + (r() - 0.5) * spread * 2, r() < 0.2 ? 'conifer' : r() < 0.5 ? 'broadleaf0' : 'broadleaf1');
   }
-  for (let i = 0; i < 2000 && k < N; i++) {   // single trees along hedgerows (field edges)
-    const a = r() * 6.28, d = inner + 8 + r() * (outer - inner - 15), x = centre.x + Math.cos(a) * d, z = centre.z + Math.sin(a) * d;
+  for (let i = 0; i < 2600; i++) {   // hedgerow trees along the field edges
+    const a = r() * 6.28, d = inner + 14 + r() * (outer - inner - 18), x = centre.x + Math.cos(a) * d, z = centre.z + Math.sin(a) * d;
     const wx = x + fbm(x * 0.02, z * 0.02) * 30, wz = z + fbm(z * 0.02 + 9, x * 0.02) * 30;
     const fx = wx / 26, fz = wz / 20, edge = Math.min(fx - Math.floor(fx), 1 - (fx - Math.floor(fx)), fz - Math.floor(fz), 1 - (fz - Math.floor(fz)));
-    if (edge < 0.04 && r() < 0.5 && d > inner + 22) place(x, z, 1.2 + r() * 1.3);
+    if (edge < 0.035 && r() < 0.45) { const p = r(); place(x, z, p < 0.6 ? 'hedgetree' : p < 0.9 ? 'broadleaf' + (r() < 0.5 ? 0 : 1) : 'poplar'); }
   }
-  trees.count = k; trees.instanceMatrix.needsUpdate = true; if (trees.instanceColor) trees.instanceColor.needsUpdate = true;
-  trees.castShadow = false; trees.receiveShadow = true; trees.name = 'countryTrees'; group.add(trees);
-  trunks.count = k; trunks.instanceMatrix.needsUpdate = true; trunks.name = 'countryTrunks'; group.add(trunks);
-  return { land, trees, height };
+  for (const st of sets) {
+    for (const im of [st.leaves, st.wood]) { im.count = st.n; im.instanceMatrix.needsUpdate = true; }
+    if (st.leaves.instanceColor) st.leaves.instanceColor.needsUpdate = true;
+  }
+  return { land, trees: sets, height };
+}
+
+// Low mist lying over the fields (dawn): a few soft horizontal layers. Where the land rises above a layer it hides
+// it, so the mist pools in the valleys. Drifts slowly; brighter and warmer looking toward the sun (forward scatter).
+export function addMist(group, { centre = new THREE.Vector3(), inner = 34, outer = 150, color = 0xe8d4cc, sunDir = new THREE.Vector3(1, 0.1, 0), layers = [0.9, 2.0, 3.4] } = {}) {
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide,
+    uniforms: { uColor: { value: new THREE.Color(color) }, uSun: { value: sunDir.clone().normalize() }, uTime: { value: 0 }, uC: { value: centre.clone() }, uIn: { value: inner }, uOut: { value: outer } },
+    vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix*vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }',
+    fragmentShader: `uniform vec3 uColor, uSun, uC; uniform float uTime, uIn, uOut; varying vec3 vW;
+      float h(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
+      float n(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),u.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),u.x),u.y); }
+      float fbm(vec2 p){ float s=0., a=.5; for(int i=0;i<5;i++){ s+=a*n(p); p=p*2.1+7.3; a*=.5; } return s; }
+      void main(){
+        float d = length(vW.xz - uC.xz);
+        float ring = smoothstep(uIn, uIn + 25.0, d) * (1.0 - smoothstep(uOut - 20.0, uOut, d));
+        float m = fbm(vW.xz * 0.035 + vec2(uTime * 0.004, uTime * 0.0015)) ;
+        m = smoothstep(0.35, 0.8, m) * ring;
+        vec3 view = normalize(vW - cameraPosition);
+        float toward = pow(max(dot(view, uSun), 0.0), 3.0);
+        vec3 c = uColor * (0.92 + 0.35 * toward);
+        gl_FragColor = vec4(c, m * 0.42);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const t0 = performance.now();
+  for (const y of layers) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 96, 4).rotateX(-Math.PI / 2), mat);
+    ring.position.set(centre.x, y, centre.z); ring.renderOrder = 2; ring.name = 'mist';
+    ring.onBeforeRender = () => { mat.uniforms.uTime.value = (performance.now() - t0) / 1000; };
+    group.add(ring);
+  }
 }
