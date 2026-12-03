@@ -214,7 +214,7 @@ export function createMagic(scene, { colliders, bounds, wispSpots }) {
       let best = null, bestDot = Math.cos(THREE.MathUtils.degToRad(assist));
       const consider = p => { const d = p.clone().sub(from).normalize(); const dot = d.dot(dir); if (dot > bestDot) { bestDot = dot; best = d; } };
       for (const w of wisps) if (w.alive && (!w.needs || w.needs === kind)) consider(w.g.position);
-      for (const t of targets) if (t.active !== false) consider(t.pos());
+      for (const t of targets) if (t.active !== false && t.assist !== false) consider(t.pos());
       if (best) dir.copy(best);
       const light = boltLights.find(l => l.intensity === 0) || boltLights[0];
       light.color.set(S.glow); light.intensity = kind === 'united' ? 14 : 4;
@@ -222,7 +222,7 @@ export function createMagic(scene, { colliders, bounds, wispSpots }) {
       core.scale.setScalar(S.size * 3.2); core.position.copy(from); scene.add(core);
       const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: S.glow, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.7 }));
       halo.scale.setScalar(2.8); core.add(halo);
-      bolts.push({ kind, pos: from.clone(), vel: dir.multiplyScalar(S.speed), core, light, t: 0 });
+      bolts.push({ kind, pos: from.clone(), origin: from.clone(), vel: dir.multiplyScalar(S.speed), core, light, t: 0 });
       for (let i = 0; i < 30; i++) { col.set(S.core); P.emit(from, randDir().multiplyScalar(1.5).addScaledVector(dir, 2), col, { life: 0.25 + Math.random() * 0.3, size: 0.025, drag: 4, grav: 0 }); }
       flashAt(from, S.glow, S.flash * 0.35);
     },
@@ -257,12 +257,12 @@ export function createMagic(scene, { colliders, bounds, wispSpots }) {
         }
         let hitW = null, hitT = null;
         for (const w of wisps) if (w.alive && w.g.position.distanceTo(b.pos) < (0.3 * w.size) + BS.size) { hitW = w; break; }
-        if (!hitW) for (const tg of targets) if (tg.active !== false && tg.pos().distanceTo(b.pos) < tg.radius + BS.size) { hitT = tg; break; }
+        if (!hitW) for (const tg of targets) if (tg.active !== false && (tg.hitTest ? tg.hitTest(b.pos, BS.size) : tg.pos().distanceTo(b.pos) < tg.radius + BS.size)) { hitT = tg; break; }
         if (hitW || hitT || blocked(b.pos) || b.t > 3) {
           const at = hitW ? hitW.g.position.clone() : hitT ? b.pos.clone() : prev;
           burst(at, b.kind, hitW || hitT ? 1.2 : 1);
           if (hitW) { if (!hitW.needs || hitW.needs === b.kind) shatter(hitW); else api.onWrongSpell?.(hitW, b.kind); }
-          if (hitT) hitT.onHit(b.kind, at);
+          if (hitT) hitT.onHit(b.kind, at, b.origin);
           scene.remove(b.core); b.core.material.dispose(); b.light.intensity = 0;
           bolts.splice(i, 1);
         }

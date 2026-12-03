@@ -5,7 +5,7 @@ export function createSchoolStory(g) {
   const { ui, harry, draco, dracoAI } = g;
   const S = { inFight: false, locked: true };
   const dist = () => harry.root.position.distanceTo(draco.root.position);
-  let ch = 'intro', talked = false;
+  let ch = 'intro', talked = false, wandsOut = false;
   function talk() {
     if (talked) return; talked = true; ch = 'talk'; S.locked = true;
     ui.objective(''); ui.prompt('');
@@ -39,10 +39,13 @@ export function createSchoolStory(g) {
         { secs: 3.2, shot: 'crane', on: 'Harry', action: () => g.fadeTo(0, 2.5) },
       ]).then(() => {
         ch = 'roam'; S.locked = false;
-        ui.objective('Find Draco by the fountain &nbsp;·&nbsp; <b>W A S D</b> walk');
+        ui.objective('Find Draco by the fountain &nbsp;·&nbsp; <b>W A S D</b> walk &nbsp;·&nbsp; <b>F</b> cast');
       });
     },
-    canCast() { return false; }, onCast() {}, onUnite() {}, onKnocked() {}, onRecovered() {},
+    // free casting while you roam the cloister (the wands come out with the first spell): the students can be hit
+    canCast() { return ch === 'roam'; },
+    onCast() { if (!wandsOut) { wandsOut = true; g.setWands(true); } },
+    onUnite() {}, onKnocked() {}, onRecovered() {},
     onTalk() { if (ch === 'roam' && dist() < 3) talk(); },
     scoreText() { return ''; },
     update() {

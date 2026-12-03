@@ -6,6 +6,10 @@
 //   startle - a one-shot flinch when something terrible happens nearby, then flee or cower
 //   flee    - run to the nearest exit and vanish there
 //   cower   - crouch with arms over the head until the danger is gone; flinches again at each slam
+//   hit     - struck by a spell: flinch, knocked back a step (or several, by a strong spell) with the upper body
+//             snapping away from the blow, a dazed moment (a strong spell has them cower), then back to what they were
+//             doing, glaring at whoever did it. Students nearby startle and look.
+// Readers hold a book, and stand far enough off the shelves that their hands stay out of them.
 // Agents steer around each other, the player characters and the level's box colliders.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -33,6 +37,7 @@ function inPlace(clip, rest) {
 // The students' retargeted clips carry the head tipped back (20-40° past the bind pose: chins up at the sky).
 // Measure each clip's average head pitch against the bind pose once, so update() can take that offset back out.
 const headOf = root => { let h = null; root.traverse(o => { if (o.isBone && /Head$/.test(o.name)) h = o; }); return h; };
+const boneOf = (root, re) => { let h = null; root.traverse(o => { if (!h && o.isBone && re.test(o.name)) h = o; }); return h; };
 const neckOf = root => { let h = null; root.traverse(o => { if (o.isBone && /Neck$/.test(o.name)) h = o; }); return h; };
 function pitchOf(head, root) {
   const up = new THREE.Vector3(0, 1, 0).applyQuaternion(head.getWorldQuaternion(new THREE.Quaternion()));
@@ -117,10 +122,53 @@ export async function createCrowd(scene, lib, { kinds = ['npc_student_a', 'npc_s
       at: a.at.clone(), face: a.face, gone: false, partner: a.partner };
     ag.rate = 0.9 + Math.random() * 0.2;
     ag.head = headOf(model); ag.neck = neckOf(model); ag.tiltNow = 0;
+    ag.spine = boneOf(model, /Spine1?$/); ag.chestB = boneOf(model, /Spine2$/) ?? ag.spine;
+    ag.lh = boneOf(model, /LeftHand$/); ag.rh = boneOf(model, /RightHand$/);
+    if (ag.mode !== 'wander') standClear(root);
+    ag.at.copy(root.position);
+    if (ag.mode === 'read' && ag.lh && ag.rh) { ag.book = makeBook(); scene.add(ag.book); }
     play(ag, baseClip(ag), 0);
     if (ag.cur) ag.cur.time = Math.random() * ag.cur.getClip().duration;   // not everyone in step
     agents.push(ag);
   });
+
+  // step a standing student back from shelves / walls until a reach in front of them is clear
+  function standClear(root) {
+    const fwd = new THREE.Vector3(Math.sin(root.rotation.y), 0, Math.cos(root.rotation.y)), p = root.position;
+    const inBox = q => lib.colliders.some(c => (c.y1 ?? 5) > 0.7 && q.x > c.x0 - 0.1 && q.x < c.x1 + 0.1 && q.z > c.z0 - 0.1 && q.z < c.z1 + 0.1);
+    for (let k = 0; k < 14; k++) {
+      const probe = p.clone().addScaledVector(fwd, 0.62);
+      if (!inBox(probe) && !inBox(p.clone().addScaledVector(fwd, 0.3))) break;
+      p.addScaledVector(fwd, -0.08);
+    }
+  }
+  // an open book (two leather-bound halves with pages) carried between the reader's hands
+  function makeBook() {
+    const g = new THREE.Group(), cover = new THREE.MeshStandardMaterial({ color: [0x6a2620, 0x2a4632, 0x2c3858][Math.floor(Math.random() * 3)], roughness: 0.6 });
+    const paper = new THREE.MeshStandardMaterial({ color: 0xe8dcc0, roughness: 0.9 });
+    for (const s of [-1, 1]) {
+      const half = new THREE.Group(); half.rotation.z = s * 0.22;
+      const c = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.006, 0.17), cover); c.position.x = s * 0.06;
+      const pg = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.014, 0.158), paper); pg.position.set(s * 0.058, 0.009, 0);
+      half.add(c, pg); g.add(half);
+    }
+    g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    return g;
+  }
+  const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _h = new THREE.Vector3();
+  function poseBook(ag) {
+    if (!ag.book) return;
+    ag.book.visible = !ag.gone && ag.mode === 'read';
+    if (!ag.book.visible) return;
+    ag.lh.getWorldPosition(_a); ag.rh.getWorldPosition(_b); ag.head.getWorldPosition(_h);
+    const mid = _a.clone().add(_b).multiplyScalar(0.5);
+    const ry = ag.root.rotation.y, across = new THREE.Vector3(Math.cos(ry), 0, -Math.sin(ry));   // the body's left-right
+    const toFace = _h.clone().sub(mid).normalize();
+    const up = toFace.clone().addScaledVector(across, -toFace.dot(across)).normalize();   // the open pages face the reader
+    const fwd = new THREE.Vector3().crossVectors(across, up);
+    ag.book.matrix.makeBasis(across, up, fwd).setPosition(mid.addScaledVector(up, 0.03));
+    ag.book.matrixAutoUpdate = false; ag.book.matrixWorldNeedsUpdate = true;
+  }
 
   function baseClip(ag) {
     return { wander: 'npc_walk_a', chat: 'npc_idle_chat_a', read: 'npc_idle_read_a', flee: 'npc_flee_b', cower: 'npc_cower_a', idle: 'npc_idle_chat_b' }[ag.mode] ?? 'npc_idle_chat_b';
@@ -178,6 +226,31 @@ export async function createCrowd(scene, lib, { kinds = ['npc_student_a', 'npc_s
 
   const api = {
     agents,
+    head: ag => (ag.head ? ag.head.getWorldPosition(new THREE.Vector3()) : ag.root.position.clone().setY(1.6)),
+    chest: ag => (ag.chestB ? ag.chestB.getWorldPosition(new THREE.Vector3()) : ag.root.position.clone().setY(1.25)),
+    // a spell point p (radius r) touching this student: a capsule from the shins to the top of the head
+    hitTest(ag, p, r = 0.1) {
+      const b = ag.root.position, top = api.head(ag).y + 0.12;
+      if (p.y < b.y + 0.25 || p.y > top) return false;
+      return Math.hypot(p.x - b.x, p.z - b.z) < 0.27 + r;
+    },
+    // struck by a spell of `kind` cast from `from`
+    hit(ag, kind, from) {
+      if (ag.gone) return;
+      const strong = kind === 'strong' || kind === 'united';
+      if (ag.mode !== 'hit') ag.before = ag.mode;
+      ag.mode = 'hit'; ag.t = 0; ag.strong = strong; ag.from = from.clone();
+      const away = ag.root.position.clone().sub(from).setY(0); if (away.lengthSq() < 1e-4) away.set(0, 0, 1); away.normalize();
+      ag.knock = away.clone().multiplyScalar(strong ? 4.2 : 2.0);
+      ag.recoilAxis = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), away).normalize();
+      ag.recoilAmp = strong ? 0.75 : 0.42; ag.speed = 0;
+      play(ag, 'npc_startle_b', 0.06, true); if (ag.cur) ag.cur.timeScale = 1.35;
+      // the others close by jump and look
+      for (const o of agents) if (o !== ag && !o.gone && o.mode !== 'hit' && o.root.position.distanceTo(ag.root.position) < 5.5) {
+        o.look = ag.root.position.clone(); o.lookT = 2.5 + Math.random(); if (o.mode === 'wander') o.wait = Math.max(o.wait, 2.2);
+        if (o.mode !== 'flee' && o.mode !== 'cower') { o.startleT = 0.9; play(o, 'npc_startle_a', 0.15, true); }
+      }
+    },
     // positions for the heroes' collision (radius ~0.3)
     bodies: () => agents.filter(a => !a.gone).map(a => a.root.position),
     // kind: 'emerge' (the wyrm rises), 'slam' (impact at `at`), 'calm' (danger over)
@@ -224,14 +297,34 @@ export async function createCrowd(scene, lib, { kinds = ['npc_student_a', 'npc_s
               play(ag, 'npc_flee_b', 0.25);
             } else { ag.mode = 'cower'; play(ag, 'npc_cower_a', 0.3, true); }
           }
+        } else if (ag.mode === 'hit') {
+          // knocked back (sliding to a stop), turning to face whoever did it once the jolt is over
+          ag.root.position.addScaledVector(ag.knock, dt); ag.knock.multiplyScalar(Math.exp(-dt * (ag.strong ? 4 : 6)));
+          if (ag.t > 0.35) { const d = ag.from.clone().sub(ag.root.position); let r = Math.atan2(d.x, d.z) - ag.root.rotation.y; r = Math.atan2(Math.sin(r), Math.cos(r)); ag.root.rotation.y += r * (1 - Math.exp(-dt * 3)); }
+          if (ag.strong && ag.t > 0.8 && ag.curName !== 'npc_cower_a') play(ag, 'npc_cower_a', 0.35, true);
+          if (ag.t > (ag.strong ? 3.4 : 1.9)) {
+            ag.mode = ag.before ?? ag.home; ag.wait = ag.mode === 'wander' ? 1.5 : 0;
+            ag.look = ag.from.clone(); ag.lookT = 2.2;   // a glare back at the caster
+            play(ag, baseClip(ag), 0.6);
+          }
         } else if (ag.mode === 'flee') {
-          if (steer(ag, ag.exit, speedOf(ag, 'npc_flee_b') * 1.05, dt, others)) { ag.gone = true; ag.root.visible = false; }
+          if (steer(ag, ag.exit, speedOf(ag, 'npc_flee_b') * 1.05, dt, others)) { ag.gone = true; ag.root.visible = false; if (ag.book) ag.book.visible = false; }
         } else {
           ag.speed *= Math.exp(-dt * 6);
           if (ag.reflinch > 0 && (ag.reflinch -= dt) <= 0 && ag.mode === 'cower') play(ag, 'npc_cower_a', 0.3, true);
           // chatting pairs keep facing each other
           if (ag.mode === 'chat' && ag.partner != null) { const o = agents[ag.partner]; if (o) { const d = o.root.position.clone().sub(ag.root.position); let r = Math.atan2(d.x, d.z) - ag.root.rotation.y; r = Math.atan2(Math.sin(r), Math.cos(r)); ag.root.rotation.y += r * (1 - Math.exp(-dt * 2)); } }
         }
+        // onlookers: hold the startle a moment, then go back to their clip, facing what happened for a while
+        if (ag.startleT > 0 && (ag.startleT -= dt) <= 0 && ag.mode !== 'hit' && ag.mode !== 'startle' && ag.mode !== 'cower' && ag.mode !== 'flee') play(ag, ag.mode === 'wander' && ag.wait <= 0 ? 'npc_walk_a' : baseClip(ag), 0.5);
+        if (ag.lookT > 0 && ag.mode !== 'startle') {
+          ag.lookT -= dt;
+          if (ag.mode !== 'wander' || ag.wait > 0) { const d = ag.look.clone().sub(ag.root.position); let r = Math.atan2(d.x, d.z) - ag.root.rotation.y; r = Math.atan2(Math.sin(r), Math.cos(r)); ag.root.rotation.y += r * (1 - Math.exp(-dt * 3)); }
+          if (ag.lookT <= 0 && ag.home !== 'wander' && ag.face != null && ag.mode === ag.home) ag.turnBack = true;
+        }
+        if (ag.turnBack) { let r = ag.face - ag.root.rotation.y; r = Math.atan2(Math.sin(r), Math.cos(r)); ag.root.rotation.y += r * (1 - Math.exp(-dt * 1.5)); if (Math.abs(r) < 0.02) ag.turnBack = false; }
+        // a reader / chatter knocked off their spot drifts back to it once they've recovered
+        if (ag.mode === ag.home && ag.home !== 'wander' && ag.t > 0.5) { const back = ag.at.clone().sub(ag.root.position).setY(0); if (back.length() > 0.05) ag.root.position.addScaledVector(back, Math.min(1, dt * 0.8)); }
         pushOut(ag.root.position);
         // walking / running legs play at the body's real speed (no gliding while speeding up, slowing or turning)
         if (ag.cur && /walk|flee/.test(ag.curName)) ag.cur.timeScale = THREE.MathUtils.clamp(ag.speed / speedOf(ag, ag.curName), 0.35, 1.5);
@@ -240,6 +333,16 @@ export async function createCrowd(scene, lib, { kinds = ['npc_student_a', 'npc_s
         const want = ag.curName === 'npc_startle_a' ? 0 : (ag.K.tilt?.[ag.curName] ?? 0);
         ag.tiltNow += (want - ag.tiltNow) * (1 - Math.exp(-dt * 3));
         levelHead(ag, ag.tiltNow);
+        // the blow: the upper body snaps away from it and recovers (spine 40%, chest 60%), on top of the clip
+        if (ag.mode === 'hit' && ag.recoilAxis) {
+          const env = ag.t < 0.07 ? ag.t / 0.07 : Math.exp(-(ag.t - 0.07) * (ag.strong ? 2.8 : 4.5));
+          for (const [b, k] of [[ag.spine, 0.4], [ag.chestB !== ag.spine ? ag.chestB : null, 0.6]]) {
+            if (!b) continue;
+            const wq = b.getWorldQuaternion(new THREE.Quaternion()), pq = b.parent.getWorldQuaternion(new THREE.Quaternion());
+            b.quaternion.copy(pq.invert().multiply(new THREE.Quaternion().setFromAxisAngle(ag.recoilAxis, ag.recoilAmp * k * env).multiply(wq))); b.updateMatrixWorld(true);
+          }
+        }
+        poseBook(ag);
       }
     },
   };

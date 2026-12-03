@@ -11,7 +11,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { buildLibrary } from './library.js';
 import { loadCharacter } from './character.js';
-import { createMagic } from './magic.js';
+import { createMagic, SPELLS } from './magic.js';
 import { createWyrm } from './boss.js';
 import { createStory, createCottageStory, createSchoolStory } from './story.js';
 import { buildCottage } from './cottage.js';
@@ -211,7 +211,7 @@ async function pickModel(name) {
 const [harryUrl, dracoUrl] = await Promise.all([pickModel('harry'), pickModel('draco')]);
 const [harry, draco] = await Promise.all([
   loadCharacter(harryUrl, { idle: [Q.get('idle'), 'idle_calm', 'look_around'].filter(Boolean), walk: ['walk_easy', 'trudge'] }),
-  loadCharacter(dracoUrl, { idle: [Q.get('didle'), 'idle_elegant_a', 'idle_poised', 'idle_calm', 'look_around'].filter(Boolean), walk: ['walk_graceful', 'walk_easy', 'trudge'] }),
+  loadCharacter(dracoUrl, { idle: [Q.get('didle'), 'idle_elegant_a', 'idle_poised', 'idle_calm', 'look_around'].filter(Boolean), walk: [Q.get('dwalk'), 'walk_draco_a', 'walk_easy', 'walk_graceful', 'trudge'].filter(Boolean) }),   // (walk_graceful kicked the heel up like a prance)
 ]);
 scene.add(harry.root, draco.root);
 setupHair(harry); setupHair(draco);   // strand cards first, so sway hooks the final hair material
@@ -242,15 +242,31 @@ const wyrm = LEVEL === 'library' ? createWyrm(scene, magic, { riftAt: new THREE.
   : { S: { alive: false, heartOpen: 0, state: 'hidden', weakened: false, t: 0, headPos: new THREE.Vector3(), slamAt: new THREE.Vector3(0, 0, 999) }, hp: 0, maxHp: 1, update() {} };
 function setWands(v) { for (const w of [hWand, dWand]) { w.obj.visible = v; w.light.visible = v; } harry.setGrip(v ? 1 : 0); draco.setGrip(v ? 1 : 0); }
 
-// casting: clip windows and release moments measured from the Kimodo takes
-const CAST = { flick: { clip: 'cast_flick', from: 0.9, to: 3.0, release: 1.6 }, strong: { clip: 'cast_strong', from: 0.9, to: 2.8, release: 1.6 } };
+// casting: several takes per kind, each with its clip window and release moment measured from the wand hand's path
+// (release = the arm snapping out to full reach; the strong takes wind the arm back first). A caster never repeats
+// the take it just used.
+const CAST = {
+  flick: [
+    { clip: 'cast_flick', from: 1.0, to: 2.85, release: 1.55 },
+    { clip: 'cast_flick_v2_a', from: 0.85, to: 3.3, release: 1.4 },
+    { clip: 'cast_flick_v2_b', from: 1.35, to: 3.7, release: 1.95 },
+    { clip: 'cast_flick_v2_c', from: 1.05, to: 2.95, release: 1.6 },
+  ],
+  strong: [
+    { clip: 'cast_strong', from: 1.0, to: 3.9, release: 2.15 },
+    { clip: 'cast_strong_v4_a', from: 1.05, to: 2.7, release: 1.62 },
+    { clip: 'cast_strong_v4_b', from: 1.0, to: 3.15, release: 1.6 },
+    { clip: 'cast_strong_v4_c', from: 1.15, to: 3.1, release: 1.82 },
+  ],
+};
 function makeCaster(ch, wand) {
-  return { ch, wand, t: -1, kind: 'flick', spell: 'flick', at: 0.5, end: 1.3, fired: false, lastY: 0, aim: null, onRelease: null };
+  return { ch, wand, t: -1, kind: 'flick', spell: 'flick', at: 0.5, end: 1.3, fired: false, lastY: 0, aim: null, onRelease: null, last: {} };
 }
 const hc = makeCaster(harry, hWand), dc = makeCaster(draco, dWand);
 function startCast(c, kind, spell, aimFn, onRelease) {
   if (c.t >= 0 || c.knocked) return false;
-  const k = CAST[kind];
+  const takes = CAST[kind].filter(k => c.ch.has(k.clip)), pool = takes.length > 1 ? takes.filter(k => k !== c.last[kind]) : takes;
+  const k = pool[Math.floor(Math.random() * pool.length)] ?? CAST[kind][0]; c.last[kind] = k;
   const g = c.ch.gesture(k.clip, { from: k.from, to: k.to });
   c.t = 0; c.kind = kind; c.spell = spell; c.fired = false; c.at = k.release - k.from; c.end = g ? g.end : 1.5; c.aim = aimFn; c.onRelease = onRelease;
   c.wand.kind = spell;
@@ -261,8 +277,8 @@ function updateCaster(c, dt) {
   c.t += dt;
   const handY = c.ch.bone('RightHand').getWorldPosition(new THREE.Vector3()).y - c.ch.root.position.y;
   c.wand.charge = c.fired ? Math.max(0, 1 - (c.t - c.at) * 4) : Math.min(1, c.t / c.at);
-  // release on the arm: inside a window around the measured release, fire as the wand hand peaks at shoulder height
-  if (!c.fired && c.t >= c.at - 0.45 && ((handY > 1.15 && handY < c.lastY - 0.002) || c.t >= c.at + 0.5)) {
+  // release at the take's measured moment: the arm reaching full extension
+  if (!c.fired && c.t >= c.at) {
     c.fired = true;
     if (c.onRelease) c.onRelease(); else magic.fire(c.spell, c.wand, c.aim());
   }
@@ -322,7 +338,35 @@ const rig = createCameraRig({ camera, lib });
 wyrm.S.onImpactAt = (at, k) => rig.impact(at, k);
 // background students (crowd.js): they wander / chat / read, and panic when the wyrm rises
 let crowd = null;
-createCrowd(scene, lib).then(c => { crowd = c; });
+createCrowd(scene, lib).then(c => {
+  crowd = c;
+  // every student can be hit by a spell (no aim assist toward them): crowd.js plays the hit, main adds the dazed
+  // sparkle and Draco's interest
+  for (const ag of c.agents) magic.targets.add({
+    assist: false, radius: 0.3, get active() { return !ag.gone; },
+    pos: () => c.chest(ag),
+    hitTest: p => c.hitTest(ag, p),
+    onHit: (kind, at, origin) => onNpcHit(ag, kind, at, origin),
+  });
+});
+// ------------------------------------------------------------------ a spell hits a student
+let npcInterest = null, npcQuipCool = 0, npcQuip = 0;
+const dazed = [];   // { ag, t, dur, color }
+function onNpcHit(ag, kind, at, origin) {
+  crowd.hit(ag, kind, origin ?? harry.root.position);
+  const strong = kind === 'strong' || kind === 'united';
+  dazed.push({ ag, t: 0, dur: strong ? 3.2 : 2.0, color: new THREE.Color(SPELLS[kind]?.glow ?? 0xffc070) });
+  magic.addShake(strong ? 0.08 : 0.03);
+  // Draco: turns to look, laughs or points, and has something to say about it
+  npcInterest = { ag, t: 0, dur: 4.5, turn: false, head: () => crowd.head(ag) };
+  if (dc.t < 0 && !cinema.active) draco.gesture(strong ? 'laugh_a' : ['point_a', 'laugh_a', 'nod_a'][npcQuip % 3]);
+  if (npcQuipCool <= 0 && !cinema.active) {
+    const lines = kind === 'draco' ? ['...That one was an accident.', "Oops. Don't tell anyone."] : strong
+      ? ['Merlin, Potter. He\'ll feel that tomorrow.', 'Remind me never to annoy you.', 'That was a person, not a wisp.']
+      : ['Potter! Those are students, not targets.', 'Ha. Do that again.', 'Madam Pince is going to murder you.', 'Five points from... someone.'];
+    ui.say('Draco', lines[npcQuip++ % lines.length], 2.6); npcQuipCool = 5;
+  }
+}
 if (wyrm.emerge) { const em = wyrm.emerge; wyrm.emerge = (...a) => { const r = em(...a); crowd?.react('emerge', wyrm.S.headPos.clone().setY(0)); reactAll('look_up_alarm'); return r; }; }
 wyrm.S.onSlam = at => { crowd?.react('slam', at); for (const [ch, c] of [[harry, hc], [draco, dc]]) if (c.t < 0 && knocked < 0 && ch.root.position.distanceTo(at) < 7) ch.gesture('brace_shock', { rate: 1.1 }); };
 { const prev = wyrm.S.onDefeated; wyrm.S.onDefeated = (...a) => { prev?.(...a); crowd?.react('calm'); }; }
@@ -360,6 +404,7 @@ function livingCtx(ch, key, dt, speed) {
   if (caster.t >= 0 && caster.aim) ctx.lookAt = caster.aim();
   else if (cinema.active) ctx.lookAt = otherHead;
   else if (story.inFight && wyrm.S.alive) ctx.lookAt = wyrm.S.headPos;
+  else if (npcInterest && !me) ctx.lookAt = npcInterest.head();   // Draco watching the student Harry just hit
   else if (near && speed < 1.5) ctx.lookAt = otherHead;
   ctx.lip = voice.lip(me ? 'Harry' : 'Draco');   // the recorded line's viseme track, while it plays
   // a recorded line moves the mouth only while its audio plays; unrecorded lines fall back to procedural talking
@@ -433,7 +478,15 @@ function frame() {
     dracoAI.goal.copy(back.length() > 2.0 ? hp.clone().addScaledVector(back.normalize(), 1.8) : dp);
   }
   const gd = dracoAI.goal.clone().sub(dp).setY(0).length();
-  const dWant = dc.t >= 0 || story.seatD ? 0 : gd > 4.5 ? draco.runSpeed : gd > 0.35 ? draco.walkSpeed : 0;
+  // gait with hysteresis (no flicking between walk and stand, or walk and run, at a threshold)
+  if (gd > 4.0 || (hSpeed > harry.walkSpeed * 1.3 && gd > 2.4)) dracoAI.running = true; else if (gd < 1.8) dracoAI.running = false;
+  if (gd > 0.6) dracoAI.walking = true; else if (gd < 0.3) dracoAI.walking = false;
+  let dWant = dc.t >= 0 || story.seatD ? 0 : dracoAI.running ? draco.runSpeed : dracoAI.walking ? draco.walkSpeed : 0;
+  // walking with Harry: match his pace (a longer, quicker stride when she has ground to make up, an easy one when
+  // close), instead of falling behind at her own slower walk and breaking into a run every few seconds
+  if (dWant === draco.walkSpeed && (dracoAI.mode === 'follow' || dracoAI.mode === 'practice'))
+    dWant = THREE.MathUtils.clamp(hSpeed * 0.9 + (gd - 0.6) * 0.8, draco.walkSpeed * 0.65, draco.walkSpeed * 1.45);
+  if (npcInterest && dc.t < 0 && dWant === 0) npcInterest.turn = true;
   // head for the next corner of a path around the furniture, not straight at the goal
   const wp = dFollow.step(dp, dracoAI.goal, dt, dWant > 0);
   dracoAI.arrived = dFollow.arrived;   // the story's "has she got there yet" checks use this
@@ -445,7 +498,7 @@ function frame() {
     dp.set(to.x, dp.y, to.z); dFollow.reset(); console.info('[nav] Draco was stuck; moved to', to.x.toFixed(2), to.z.toFixed(2));
   }
   dSpeed += (dWant - dSpeed) * (1 - Math.exp(-dt * 4));
-  const faceTarget = dc.t >= 0 ? dc.aim().clone().sub(dp).setY(0) : dSpeed > 0.15 ? toGoal : (dracoAI.mode === 'fight' && wyrm.S.alive ? wyrm.S.headPos.clone().sub(dp).setY(0) : hp.clone().sub(dp).setY(0));
+  const faceTarget = dc.t >= 0 ? dc.aim().clone().sub(dp).setY(0) : dSpeed > 0.15 ? toGoal : npcInterest?.turn ? npcInterest.ag.root.position.clone().sub(dp).setY(0) :(dracoAI.mode === 'fight' && wyrm.S.alive ? wyrm.S.headPos.clone().sub(dp).setY(0) : hp.clone().sub(dp).setY(0));
   if (faceTarget.lengthSq() > 1e-4 && !story.seatD) turnToward(draco.root, faceTarget.normalize(), dt, dSpeed > 0.15 ? 6 : 4);
   const dHead = new THREE.Vector3(Math.sin(draco.root.rotation.y), 0, Math.cos(draco.root.rotation.y));
   dp.addScaledVector(dHead, dSpeed * dt);
@@ -458,6 +511,14 @@ function frame() {
   }
   if (!story.seatD) collide(dp); if (!story.seatH) collide(hp);
   crowd?.update(dt, { heroes: [hp, dp] });
+  // spell-struck students: a ring of sparks circling the head while dazed; Draco's interest fades after a few seconds
+  npcQuipCool -= dt;
+  if (npcInterest && (npcInterest.t += dt) > npcInterest.dur) npcInterest = null;
+  for (let i = dazed.length - 1; i >= 0; i--) {
+    const z = dazed[i]; z.t += dt; if (z.t > z.dur || z.ag.gone) { dazed.splice(i, 1); continue; }
+    const h = crowd.head(z.ag).add(new THREE.Vector3(0, 0.16, 0)), k = 1 - z.t / z.dur;
+    for (let j = 0; j < 2; j++) { const a = t * 7 + j * Math.PI + i; magic.P.emit(h.clone().add(new THREE.Vector3(Math.cos(a) * 0.17, Math.sin(t * 9 + j) * 0.03, Math.sin(a) * 0.17)), new THREE.Vector3(0, 0.05, 0), z.color, { life: 0.35, size: 0.035 * k + 0.01, drag: 2, grav: 0 }); }
+  }
   draco.ctx = livingCtx(draco, 'd', dt, dSpeed);
   draco.update(dt, dSpeed);
   hSway?.update(dt, { wind: WIND, turnRate: harry.ctx.turnRate });
