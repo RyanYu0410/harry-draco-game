@@ -3,7 +3,14 @@
 // Seen through the level's fog it reads as land fading into the air, instead of dome hills on a flat plane.
 //   buildCountryside(group, { centre, inner, outer, seed })
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createTreeKinds, leafMaterial, woodMaterial } from './trees.js';
+
+// Tripo tree models (art/props/tree_<species>.glb, base at 0, 1 unit tall) take over from the leaf-card trees of each
+// species once they load: the detailed version for trees within LOD_NEAR of the level's centre, a lighter one
+// (tree_<species>_lo.glb) beyond. The card trees stay if a model is missing.
+const TREE_MODEL = { broadleaf0: 'tree_oak', broadleaf1: 'tree_lime', poplar: 'tree_poplar', conifer: 'tree_pine', hedgetree: 'tree_hawthorn' };
+const LOD_NEAR = 70;
 
 function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 // smooth value noise / fbm (CPU, for heights and field colours)
@@ -66,7 +73,7 @@ export function buildCountryside(group, { centre = new THREE.Vector3(), inner = 
   const sets = kinds.map(kd => {
     const leaves = new THREE.InstancedMesh(kd.leaves, leafMat, CAP), wood = new THREE.InstancedMesh(kd.wood, barkMat, CAP);
     leaves.name = 'tree_' + kd.name; leaves.castShadow = false; leaves.receiveShadow = true; wood.receiveShadow = true;
-    group.add(leaves, wood); return { kd, leaves, wood, n: 0 };
+    group.add(leaves, wood); return { kd, leaves, wood, n: 0, mats: [] };
   });
   const byName = n => sets.find(s => s.kd.name === n) || sets[0];
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), tc = new THREE.Color();
@@ -80,6 +87,7 @@ export function buildCountryside(group, { centre = new THREE.Vector3(), inner = 
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6.28);
     m.compose(new THREE.Vector3(x, height(x, z) - 0.15, z), q, s);
     set.leaves.setMatrixAt(set.n, m); set.wood.setMatrixAt(set.n, m);
+    set.mats.push({ m: m.clone(), d });
     set.leaves.setColorAt(set.n, tc.set(tints[Math.floor(r() * tints.length)]).multiplyScalar(0.9 + r() * 0.2));
     set.n++;
   };
@@ -98,6 +106,29 @@ export function buildCountryside(group, { centre = new THREE.Vector3(), inner = 
   for (const st of sets) {
     for (const im of [st.leaves, st.wood]) { im.count = st.n; im.instanceMatrix.needsUpdate = true; }
     if (st.leaves.instanceColor) st.leaves.instanceColor.needsUpdate = true;
+  }
+  // swap in the models: per species, every mesh of the model instanced at each tree (scaled to the card tree's height)
+  const loader = new GLTFLoader();
+  for (const st of sets) {
+    const name = TREE_MODEL[st.kd.name]; if (!name || !st.n) continue;
+    Promise.all([loader.loadAsync(`art/props/${name}.glb`), loader.loadAsync(`art/props/${name}_lo.glb`).catch(() => null)]).then(([hi, lo]) => {
+      const lists = [st.mats.filter(t => t.d < LOD_NEAR), st.mats.filter(t => t.d >= LOD_NEAR)];
+      [hi, lo ?? hi].forEach((gl, li) => {
+        const list = lists[li]; if (!list.length) return;
+        const root = gl.scene; root.updateMatrixWorld(true);
+        const unit = new THREE.Matrix4().makeScale(st.kd.height, st.kd.height, st.kd.height);
+        root.traverse(o => {
+          if (!o.isMesh) return;
+          const mat = o.material.clone(); mat.envMapIntensity = 0.5;
+          const im = new THREE.InstancedMesh(o.geometry, mat, list.length);
+          list.forEach((t, i) => im.setMatrixAt(i, new THREE.Matrix4().multiplyMatrices(t.m, unit).multiply(o.matrixWorld)));
+          im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere();
+          im.castShadow = li === 0; im.receiveShadow = true; im.name = `treemodel_${name}_${li ? 'lo' : 'hi'}`;
+          group.add(im);
+        });
+      });
+      st.leaves.visible = false; st.wood.visible = false;
+    }).catch(() => {});
   }
   return { land, trees: sets, height };
 }
