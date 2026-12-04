@@ -9,9 +9,12 @@ import { createProps, tileWall, tileFloor } from './props.js';
 import { createSky } from './sky.js';
 import { buildCountryside, addMist } from './landscape.js';
 import { buildTown } from './town.js';
+import { createGrass } from './grass.js';
 
 const IN = { x0: -5, x1: 5, z0: -4, z1: 4, h: 3.2 };
 const GARDEN = { x0: -6.5, x1: 18, z0: -6.5, z1: 6.5 };
+const GATE = { x: 8.6, hw: 0.62 };      // the garden gate in the north wall (centre x, half the opening) onto the lane
+const LANE_Z = -11.6;                    // the village lane (town.js) runs past here
 
 function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 function canvasTex(w, h, draw, { repeat = [1, 1], srgb = true } = {}) {
@@ -74,7 +77,13 @@ export function buildCottage(scene) {
   // the doorway: oak jambs and a lintel beam lining the opening right through the wall and its thick timbered panels
   // (their faces stand ~0.5 m off the wall: inside at x ~4.52, outside ~5.78), architraves over the joints on both
   // faces, and a stone threshold. Clear opening 1.2 x 2.15 m.
-  const doorFrame = new THREE.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.6 });
+  const grain = (base, seed, rep) => { const rr = rng(seed); return canvasTex(256, 512, (c, w, h) => {
+    c.fillStyle = `rgb(${base})`; c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 90; i++) { const x = rr() * w, a = 0.05 + rr() * 0.14; c.strokeStyle = rr() < 0.65 ? `rgba(30,16,6,${a})` : `rgba(190,140,90,${a * 0.6})`; c.lineWidth = 1 + rr() * 2.5;
+      c.beginPath(); c.moveTo(x, 0); for (let y = 0; y <= h; y += 24) c.lineTo(x + Math.sin(y * 0.013 + i) * 4 + (rr() - 0.5) * 2, y); c.stroke(); }
+    for (let k = 0; k < 3; k++) { const x = rr() * w, y = rr() * h; c.fillStyle = 'rgba(40,20,8,0.35)'; c.beginPath(); c.ellipse(x, y, 4 + rr() * 4, 9 + rr() * 8, 0, 0, 7); c.fill(); }   // knots
+  }, { repeat: rep }); };
+  const doorFrame = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, map: grain([104, 70, 42], 31, [1, 1]) });
   const DW = 0.6, DH = 2.15, XI = IN.x1 - 0.5, XO = IN.x1 + t + 0.5;   // half the clear width, clear height, inner/outer faces
   for (const s of [-1, 1]) {
     box(XO - XI + 0.04, 2.25, 0.1, doorFrame, (XI + XO) / 2, 1.125, s * (DW + 0.05));                    // jamb
@@ -87,9 +96,60 @@ export function buildCottage(scene) {
   // the plank door hangs on the north jamb at the inner face and stands open into the room (~110 deg), clear of the way
   const hinge = new THREE.Vector3(XI + 0.06, 0, -DW + 0.02), swing = -1.92;   // swing: angle the free edge turns from +Z
   const ddir = new THREE.Vector3(Math.sin(swing), 0, Math.cos(swing)), dc = hinge.clone().addScaledVector(ddir, DW);
-  const door = box(0.06, DH, 2 * DW, oak, dc.x, DH / 2, dc.z); door.rotation.y = swing;
-  // plank door model (width along its X, face +Z: the face outward when shut)
-  props.place('cottage_door', dc, { rotY: swing + Math.PI / 2, fit: { w: 2 * DW, h: DH, d: 0.08 }, fallback: door });
+  // a ledged-and-braced plank door built to fit the opening: five tongue-and-groove boards on three ledges with a Z
+  // brace (room side), long black strap hinges, a ring pull and a thumb latch (garden side). It swings open as
+  // Harry or Draco comes near it from either side, and shuts again behind them.
+  const doorPivot = new THREE.Group(); doorPivot.position.copy(hinge); g.add(doorPivot);
+  const leafW = 2 * DW - 0.04, leafT = 0.055;
+  const boardMat = [[112, 76, 44], [100, 66, 38], [118, 80, 48], [95, 63, 36], [108, 72, 42]].map((c, i) => new THREE.MeshStandardMaterial({ roughness: 0.66, map: grain(c, 40 + i, [1, 1]) }));
+  const iron = new THREE.MeshStandardMaterial({ color: 0x1c1a18, roughness: 0.45, metalness: 0.7 });
+  const leafBox = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; doorPivot.add(m); return m; };
+  // (pivot local: z along the leaf from the hinge, x through it: +x is the garden side when shut)
+  for (let i = 0; i < 5; i++) leafBox(leafT, DH - 0.03, leafW / 5 - 0.006, boardMat[i], 0, DH / 2, 0.02 + (i + 0.5) * leafW / 5);
+  for (const y of [0.3, DH / 2, DH - 0.3]) leafBox(0.04, 0.16, leafW - 0.1, darkOak, -leafT / 2 - 0.02, y, 0.02 + leafW / 2);   // ledges (room side)
+  for (const [y0, y1] of [[0.3, DH / 2], [DH / 2, DH - 0.3]]) {   // Z brace
+    const L = Math.hypot(y1 - y0, leafW - 0.3), br = leafBox(0.035, 0.13, L, darkOak, -leafT / 2 - 0.02, (y0 + y1) / 2, 0.02 + leafW / 2);
+    br.rotation.x = Math.atan2(y1 - y0, leafW - 0.3);
+  }
+  for (const y of [0.3, DH - 0.3]) {   // strap hinges with a round end, both faces
+    for (const sx of [1, -1]) { leafBox(0.012, 0.05, 0.72, iron, sx * (leafT / 2 + 0.006 + (sx < 0 ? 0.04 : 0)), y, 0.38);
+      const e = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.012, 16), iron); e.rotation.z = Math.PI / 2; e.position.set(sx * (leafT / 2 + 0.006 + (sx < 0 ? 0.04 : 0)), y, 0.74); doorPivot.add(e); }
+    const k = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.14, 10), iron); k.position.set(0, y, 0.0); doorPivot.add(k);   // knuckle
+  }
+  { const ring = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.009, 8, 24), iron); ring.position.set(leafT / 2 + 0.03, 1.0, leafW - 0.14); ring.rotation.y = Math.PI / 2; doorPivot.add(ring);
+    leafBox(0.02, 0.1, 0.1, iron, leafT / 2 + 0.01, 1.0, leafW - 0.14);   // ring boss
+    leafBox(0.02, 0.18, 0.04, iron, leafT / 2 + 0.012, 1.12, leafW - 0.28);   // latch handle
+    leafBox(0.02, 0.025, 0.2, iron, -leafT / 2 - 0.012, 1.1, leafW - 0.12); }   // latch bar (room side)
+  const DOOR_OPEN = swing;
+  let doorAng = DOOR_OPEN, doorWant = DOOR_OPEN;
+  doorPivot.rotation.y = doorAng;
+  const doorMid = new THREE.Vector3((XI + XO) / 2, 0, 0);
+  // the garden side of the doorway: a slate hood on two oak brackets, a lantern, a doormat
+  { const hx0 = XO + 0.04, dep = 0.85, hy = DH + 0.62, wid = 2 * DW + 0.9, pitch = 0.42;
+    const slate = new THREE.MeshStandardMaterial({ color: 0x4d4f55, roughness: 0.8, map: canvasTex(128, 128, (c, w, h) => { c.fillStyle = '#6a6c72'; c.fillRect(0, 0, w, h);
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 4; x++) { const v = 80 + r() * 40; c.fillStyle = `rgb(${v},${v + 2},${v + 8})`; c.fillRect(x * 32 + (y % 2) * 16 + 1, y * 16 + 1, 30, 14); } }, { repeat: [2, 1] }) });
+    for (const sz of [-1, 1]) {   // two roof planes falling to the sides, ridge running out from the wall
+      const pl = new THREE.Mesh(new THREE.BoxGeometry(dep, 0.05, wid / 2 / Math.cos(pitch) + 0.04), slate);
+      pl.position.set(hx0 + dep / 2, hy - Math.tan(pitch) * wid / 4, sz * wid / 4); pl.rotation.x = sz * pitch; pl.castShadow = pl.receiveShadow = true; g.add(pl);
+    }
+    box(dep + 0.02, 0.06, 0.08, darkOak, hx0 + dep / 2, hy + 0.02, 0);   // ridge
+    for (const sz of [-1, 1]) {   // curved bracket: a post on the wall and a strut
+      box(0.08, 0.7, 0.09, doorFrame, hx0 + 0.04, hy - Math.tan(pitch) * wid / 2 + 0.05 - 0.35, sz * (wid / 2 - 0.12));
+      const st = box(0.07, 0.07, 0.75, doorFrame, hx0 + 0.32, hy - Math.tan(pitch) * wid / 2 - 0.12, sz * (wid / 2 - 0.12)); st.rotation.set(0, Math.PI / 2, 0.75);
+      box(dep, 0.08, 0.09, doorFrame, hx0 + dep / 2, hy - Math.tan(pitch) * wid / 2 + 0.06, sz * (wid / 2 - 0.12));
+    }
+    // lantern by the door (north side)
+    const lz = -(DW + 0.55), ly = 1.85;
+    box(0.2, 0.03, 0.03, iron, XO + 0.12, ly + 0.28, lz);
+    const cage = new THREE.Group(); cage.position.set(XO + 0.22, ly, lz); g.add(cage);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.22, 0.15), new THREE.MeshStandardMaterial({ color: 0xffe2a8, emissive: 0xffb050, emissiveIntensity: 0.9, transparent: true, opacity: 0.75, roughness: 0.2 })); cage.add(glass);
+    for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.24, 0.016), iron); b.position.set(x * 0.078, 0, z * 0.078); cage.add(b); }
+    const capL = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.1, 4), iron); capL.position.y = 0.16; capL.rotation.y = Math.PI / 4; cage.add(capL);
+    const lamp = new THREE.PointLight(0xffb468, 0.6, 3.5, 2); lamp.position.set(XO + 0.3, ly, lz); g.add(lamp);
+    // coir doormat
+    const mat = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.02, 0.95), new THREE.MeshStandardMaterial({ color: 0x8a6a3e, roughness: 1, map: canvasTex(64, 64, (c, w, h) => { c.fillStyle = '#b08850'; c.fillRect(0, 0, w, h); for (let i = 0; i < 600; i++) { c.fillStyle = `rgba(60,40,20,${r() * 0.3})`; c.fillRect(r() * w, r() * h, 1, 2); } c.strokeStyle = '#4a3218'; c.lineWidth = 4; c.strokeRect(3, 3, w - 6, h - 6); }) }));
+    mat.position.set(XO + 0.4, 0.012, 0); mat.receiveShadow = true; g.add(mat);
+  }
   const de = hinge.clone().addScaledVector(ddir, 2 * DW);
   colliders.push({ x0: Math.min(hinge.x, de.x) - 0.05, x1: Math.max(hinge.x, de.x) + 0.05, z0: Math.min(hinge.z, de.z) - 0.05, z1: -DW - 0.02, y1: DH });
   // south wall with two big windows (x -2.8..-1.0 and 1.0..2.8), sill 0.9, top 2.4
@@ -222,11 +282,40 @@ export function buildCottage(scene) {
       props.place('surf_garden_wall', p, { rotY: along ? 0 : Math.PI / 2, fit: { w: len / n + 0.05, h: wallH + 0.08, d: 0.5 } });
     }
   };
-  gw(GARDEN.x0, GARDEN.z0, GARDEN.x1, GARDEN.z0); gw(GARDEN.x0, GARDEN.z1, GARDEN.x1, GARDEN.z1); gw(GARDEN.x1, GARDEN.z0, GARDEN.x1, GARDEN.z1); gw(GARDEN.x0, GARDEN.z0, GARDEN.x0, GARDEN.z1);
+  gw(GARDEN.x0, GARDEN.z0, GATE.x - GATE.hw - 0.24, GARDEN.z0); gw(GATE.x + GATE.hw + 0.24, GARDEN.z0, GARDEN.x1, GARDEN.z0); gw(GARDEN.x0, GARDEN.z1, GARDEN.x1, GARDEN.z1); gw(GARDEN.x1, GARDEN.z0, GARDEN.x1, GARDEN.z1); gw(GARDEN.x0, GARDEN.z0, GARDEN.x0, GARDEN.z1);
   const pathMat = new THREE.MeshStandardMaterial({ color: 0xb9ae9a, roughness: 0.9 });
   for (let i = 0; i < 9; i++) {
     const rad = 0.32 + r() * 0.08, s = new THREE.Mesh(new THREE.CylinderGeometry(rad, 0.34, 0.05, 12), pathMat); s.position.set(5.6 + i * 0.75, 0.02, (r() - 0.5) * 0.3); s.receiveShadow = true; g.add(s);
     props.place('cottage_stepping_stone', s.position.clone().setY(0), { rotY: r() * 6.28, fit: { w: rad * 2.1, d: rad * 2.1, h: 0.06 }, castShadow: false, fallback: s });
+  }
+  // ---------------- the garden gate onto the lane: two stone piers with capstones and balls, an oak picket gate on
+  // strap hinges that swings out toward the lane as someone comes up to it, and a gravel path from the garden path
+  const gate = { ang: 0, want: 0 };
+  { const pierH = 1.15, ps = 0.48, pier = stone.clone(); pier.color.set(0xd8cfbf);
+    for (const sx of [-1, 1]) {
+      const px = GATE.x + sx * (GATE.hw + 0.24);
+      box(ps, pierH, ps, pier, px, pierH / 2, GARDEN.z0, { collide: true });
+      box(ps + 0.1, 0.08, ps + 0.1, pier, px, pierH + 0.04, GARDEN.z0);
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 12), pier); ball.position.set(px, pierH + 0.22, GARDEN.z0); ball.castShadow = true; g.add(ball);
+    }
+    const gp = new THREE.Group(); gp.position.set(GATE.x - GATE.hw, 0, GARDEN.z0 - 0.05); g.add(gp); gate.pivot = gp;
+    const W = 2 * GATE.hw - 0.04, gateOak = new THREE.MeshStandardMaterial({ roughness: 0.7, map: grain([150, 118, 80], 61, [1, 1]) });
+    const gb = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; gp.add(m); return m; };
+    gb(0.07, 1.0, 0.06, gateOak, 0.04, 0.55, 0); gb(0.07, 0.95, 0.06, gateOak, W - 0.04, 0.53, 0);   // stiles
+    for (const y of [0.25, 0.85]) gb(W, 0.08, 0.045, gateOak, W / 2, y, -0.03);                        // rails
+    { const L = Math.hypot(W - 0.12, 0.6), br = gb(L, 0.07, 0.04, gateOak, W / 2, 0.55, -0.03); br.rotation.z = Math.atan2(0.6, W - 0.12); }   // brace
+    const n = 9;
+    for (let i = 0; i < n; i++) {   // pickets with pointed tops
+      const x = 0.1 + i * (W - 0.2) / (n - 1), h = 0.92 + 0.08 * Math.sin(Math.PI * i / (n - 1));
+      gb(0.055, h - 0.1, 0.022, gateOak, x, 0.12 + (h - 0.1) / 2, 0.03);
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.09, 4), gateOak); tip.position.set(x, 0.12 + h - 0.06, 0.03); tip.rotation.y = Math.PI / 4; tip.scale.z = 0.4; tip.castShadow = true; gp.add(tip);
+    }
+    for (const y of [0.25, 0.85]) gb(0.3, 0.035, 0.012, iron, 0.17, y, -0.06);   // strap hinges
+    gb(0.1, 0.03, 0.02, iron, W - 0.06, 0.7, 0.05);   // latch
+    // gravel: from the stepping-stone path out through the gate to the lane
+    const gravel = new THREE.MeshStandardMaterial({ color: 0xb3a68f, roughness: 1, map: canvasTex(128, 128, (c, w, h) => { c.fillStyle = '#b6a98f'; c.fillRect(0, 0, w, h); for (let i = 0; i < 1400; i++) { const v = 120 + r() * 90; c.fillStyle = `rgb(${v},${v - 8},${v - 22})`; c.fillRect(r() * w, r() * h, 2, 2); } }, { repeat: [1, 4] }) });
+    const strip = (x0, z0, x1, z1, wd) => { const L = Math.hypot(x1 - x0, z1 - z0), m = new THREE.Mesh(new THREE.PlaneGeometry(wd, L), gravel); m.rotation.set(-Math.PI / 2, 0, Math.atan2(x1 - x0, z1 - z0) + Math.PI); m.position.set((x0 + x1) / 2, 0.008, (z0 + z1) / 2); m.receiveShadow = true; g.add(m); };
+    strip(GATE.x, -0.3, GATE.x, LANE_Z + 2.2, 1.0);
   }
   // apple tree
   const treeParts = [];
@@ -307,13 +396,52 @@ export function buildCottage(scene) {
     fragmentShader: 'varying float vA; void main(){ float d = length(gl_PointCoord-0.5); if(d>0.5) discard; gl_FragColor = vec4(1.0,0.93,0.75, vA*(1.0-d*2.0)); }' }));
   g.add(motes);
 
-  console.info(`[cottage] ${colliders.length} colliders, ${beds.length} flower beds`);
+  // ---------------- grass: a mown lawn in the garden, longer meadow grass outside the wall out to the ground disc
+  const lawnSpots = [];
+  { const rr = rng(77), H0 = { x0: IN.x0 - 0.85, x1: IN.x1 + 0.85, z0: IN.z0 - 0.85, z1: IN.z1 + 0.85 };
+    const clear = (x, z) => {
+      if (x > H0.x0 && x < H0.x1 && z > H0.z0 && z < H0.z1) return false;                               // the cottage
+      if (x > 5.2 && x < 12.2 && Math.abs(z) < 0.5) return false;                                       // stepping stones
+      if (x < 6.85 && Math.abs(z) < 1.05) return false;                                                  // doormat and step
+      if (Math.abs(x - GATE.x) < 0.62 && z < -0.2) return false;                                       // gravel path
+      if (Math.abs(z - GARDEN.z0) < 0.32 || Math.abs(z - GARDEN.z1) < 0.32) { if (x > GARDEN.x0 - 0.3 && x < GARDEN.x1 + 0.3) return false; }   // walls
+      if ((Math.abs(x - GARDEN.x0) < 0.32 || Math.abs(x - GARDEN.x1) < 0.32) && z > GARDEN.z0 - 0.3 && z < GARDEN.z1 + 0.3) return false;
+      for (const b of beds) if (Math.hypot(x - b.pos.x, z - b.pos.z) < 0.68) return false;
+      if (Math.hypot(x - 14, z + 3.2) < 0.35) return false;                                             // tree trunk
+      if (Math.abs(x - 11) < 0.85 && Math.abs(z - 4.65) < 0.3) return false;                            // bench
+      if (z < LANE_Z + 2.4) return false;                                                               // the lane and its verge edge
+      return true;
+    };
+    const inGarden = (x, z) => x > GARDEN.x0 && x < GARDEN.x1 && z > GARDEN.z0 && z < GARDEN.z1;
+    for (let i = 0; i < 26000 && lawnSpots.length < 15000; i++) {
+      const a = rr() * Math.PI * 2, d = Math.sqrt(rr()) * 15.3, x = 6 + Math.cos(a) * d, z = Math.sin(a) * d;
+      if (!clear(x, z)) continue;
+      const garden = inGarden(x, z);
+      if (!garden && rr() < 0.35) continue;   // thinner outside
+      lawnSpots.push({ x, z, h: garden ? 0.13 + rr() * 0.09 : 0.18 + rr() * 0.2, s: garden ? 1.1 : 1.4 });
+    }
+  }
+  const lawn = createGrass(g, lawnSpots, { wind: new THREE.Vector2(0.6, 0.35), strength: 1.2 });
+
+  console.info(`[cottage] ${colliders.length} colliders, ${beds.length} flower beds, ${lawnSpots.length} grass tufts`);
   return {
     kind: 'cottage', colliders, beds,
     camBlockers: [{ x0: XI + 0.3, x1: XO - 0.3, z0: -0.8, z1: 0.8, y0: DH, y1: H + 2 }],   // the wall over the door
     wandProps, mugs, canSpot, canProp, handProp,
     bench: { pos: new THREE.Vector3(11, 0, 4.65), rotY: Math.PI },   // seat centre on the floor, facing -Z
-    bounds: { x0: GARDEN.x0 + 0.4, x1: GARDEN.x1 - 0.4, z0: GARDEN.z0 + 0.4, z1: GARDEN.z1 - 0.4 },
+    bounds: { x0: GARDEN.x0 + 0.4, x1: GARDEN.x1 - 0.4, z0: LANE_Z - 1.8, z1: GARDEN.z1 - 0.4 },   // through the gate as far as the lane
+    // villagers on the lane: walkers going to and fro, a pair chatting on the far verge, a neighbour by the gate
+    npc: {
+      agents: [
+        { kind: 'npc_student_a', mode: 'wander', at: new THREE.Vector3(-4, 0, LANE_Z + 0.6), path: [new THREE.Vector3(17, 0, LANE_Z - 0.4), new THREE.Vector3(-6, 0, LANE_Z + 0.6), new THREE.Vector3(-12, 0, LANE_Z + 0.4), new THREE.Vector3(-6, 0, LANE_Z + 0.6)] },
+        { kind: 'npc_student_c', mode: 'wander', at: new THREE.Vector3(14, 0, LANE_Z - 0.9), path: [new THREE.Vector3(-10, 0, LANE_Z - 0.8), new THREE.Vector3(20, 0, LANE_Z - 1.2)] },
+        { kind: 'npc_student_b', mode: 'wander', at: new THREE.Vector3(10.5, 0, -16), path: [new THREE.Vector3(10.6, 0, -24), new THREE.Vector3(10.2, 0, LANE_Z - 0.6), new THREE.Vector3(1, 0, LANE_Z + 0.2), new THREE.Vector3(10.2, 0, LANE_Z - 0.6)] },
+        { kind: 'npc_student_d', mode: 'chat', at: new THREE.Vector3(2.2, 0, LANE_Z - 2.1), partner: 4 },
+        { kind: 'npc_student_a', mode: 'chat', at: new THREE.Vector3(3.0, 0, LANE_Z - 2.5), partner: 3 },
+        { kind: 'npc_student_c', mode: 'chat', at: new THREE.Vector3(GATE.x + 1.2, 0, GARDEN.z0 - 1.3), face: 0 },
+      ],
+      exits: [new THREE.Vector3(-20, 0, LANE_Z), new THREE.Vector3(24, 0, LANE_Z - 3)],
+    },
     spawn: new THREE.Vector3(-0.6, 0, 1.6), dracoSpawn: new THREE.Vector3(10.2, 0, 0.6),
     sillPos: new THREE.Vector3(-1.9, 0, IN.z1 - 0.6), gardenCentre: centre,
     wispSpots: [], tables: [],
@@ -344,7 +472,14 @@ export function buildCottage(scene) {
       }
       if (best) cam.copy(best);
     },
-    update(time, dt = 1 / 60) {
+    update(time, dt = 1 / 60, { heroes = [] } = {}) {
+      // the door opens for anyone coming up to it, inside or out, and the gate for anyone at it
+      const near = (p, r) => heroes.some(h => h && Math.hypot(h.x - p.x, h.z - p.z) < r);
+      doorWant = near(doorMid, 2.3) ? DOOR_OPEN : 0;
+      doorAng += (doorWant - doorAng) * (1 - Math.exp(-dt * (doorWant ? 4.5 : 2.2))); doorPivot.rotation.y = doorAng;
+      gate.want = near(new THREE.Vector3(GATE.x, 0, GARDEN.z0), 2.4) ? 1.6 : 0;   // swings out toward the lane
+      gate.ang += (gate.want - gate.ang) * (1 - Math.exp(-dt * (gate.want ? 4 : 2))); gate.pivot.rotation.y = gate.ang;
+      lawn.update(time);
       for (let i = 0; i < flames.length; i++) { const k = 0.8 + 0.2 * Math.sin(time * 11 + i * 2) * Math.sin(time * 4.3 + i); flames[i].scale.set(0.22 * k, 0.4 * (0.85 + 0.3 * k), 1); }
       fire.intensity = 2.2 + 0.5 * Math.sin(time * 9) * Math.sin(time * 3.3);
 

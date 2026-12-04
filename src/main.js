@@ -556,7 +556,7 @@ function frame() {
   } else if (bokeh) bokeh.enabled = false;
   if (window.__camOverride) { const o = window.__camOverride(); camera.position.copy(o.pos); camera.lookAt(o.look); if (bokeh) bokeh.enabled = false; }   // debug framing
 
-  lib.update(t, dt);
+  lib.update(t, dt, { heroes: [harry.root.position, draco.root.position] });
   if (fadeTarget !== null) { const f = grade.uniforms.uFade; const s = Math.sign(fadeTarget - f.value); f.value += s * Math.min(Math.abs(fadeTarget - f.value), dt * fadeRate); if (f.value === fadeTarget) fadeTarget = null; }
   grade.uniforms.uTime.value = t; grade.uniforms.uHurt.value = hurt;
   aberr *= Math.exp(-dt * 5); grade.uniforms.uAberr.value = aberr;
