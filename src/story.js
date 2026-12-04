@@ -8,6 +8,8 @@ export function createSchoolStory(g) {
   let ch = 'intro', talked = false, wandsOut = false;
   function talk() {
     if (talked) return; talked = true; ch = 'talk'; S.locked = true;
+    if (wandsOut) { wandsOut = false; g.setWands(false); }   // away for the conversation (they were out if you cast while roaming)
+    g.hc && (g.hc.t = -1);
     ui.objective(''); ui.prompt('');
     dracoAI.mode = 'goto';
     dracoAI.goal.copy(harry.root.position).add(draco.root.position.clone().sub(harry.root.position).setY(0).setLength(1.3));

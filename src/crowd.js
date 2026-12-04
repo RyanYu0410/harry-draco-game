@@ -77,10 +77,7 @@ async function loadKind(url) {
   try {
     const g = await loader.loadAsync(url);
     fixNeutralWeights(g.scene);
-    g.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; o.material.envMapIntensity = 0.5;
-      // the villagers' textures came from Tripo's retopology texture pass: its normal map is broken into hundreds of tiny
-      // UV islands whose tangent frames don't match the rebuilt mesh, which showed as dark blotches on faces and clothes
-      if (/villager/.test(url) && o.material.normalMap) { o.material.normalMap = null; o.material.needsUpdate = true; } } });
+    g.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; o.material.envMapIntensity = 0.5; } });
     setupSkin({ model: g.scene }, { height: 1.7 });   // the same skin shading and micro detail as the heroes (shared by every clone)
     const clips = {}, speeds = {};
     let hipsRest = null; g.scene.traverse(o => { if (!hipsRest && o.isBone && /Hips$/.test(o.name)) hipsRest = o.position.clone(); });

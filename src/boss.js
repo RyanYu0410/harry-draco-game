@@ -15,6 +15,7 @@ import { randDir } from './magic.js';
 import { createSmoke } from './smoke.js';
 
 const NR = 72, RS = 28;              // body rings x sides
+const SEG_YAW = -Math.PI / 2, SEG_DROP = 0.1;    // wyrm_segment.glb: turn about Y so its length runs along +Z; lift so its core is on the spine
 const VIOLET = 0x9b5cff, TEAL = 0x4fe0d8, HEART = 0xff4fb0;
 const INK = new THREE.Color(0x08060c), DUST = new THREE.Color(0x6a6058);
 
@@ -71,7 +72,7 @@ const NOISE = `
   float fbm(vec3 p){ float a=0.5, s=0.0; for(int i=0;i<4;i++){ s+=a*n3(p); p*=2.03; a*=0.5; } return s; }`;
 
 // ------------------------------------------------------------------ the obsidian-ink skin (lit, casts shadows)
-function skinMaterial(shared, { map = null, normalMap = null, repeat = null, glowFromMap = false } = {}) {
+function skinMaterial(shared, { map = null, normalMap = null, repeat = null, glowFromMap = false, armor = null } = {}) {
   const m = new THREE.MeshPhysicalMaterial({
     color: map ? 0xffffff : 0x0c0912, map, roughness: 0.38, metalness: 0.15, clearcoat: 0.7, clearcoatRoughness: 0.12,
     clearcoatNormalMap: normalMap, clearcoatNormalScale: new THREE.Vector2(1.6, 1.6),   // the wet coat follows the scales
@@ -123,8 +124,9 @@ function skinMaterial(shared, { map = null, normalMap = null, repeat = null, glo
           float edge = uDissolve > 0.0 ? smoothstep(uDissolve * 1.05 + 0.08, uDissolve * 1.05, dn) : 0.0;
           totalEmissiveRadiance += glow + rim + heart + hurt + vec3(1.0, 0.45, 1.0) * edge * 4.0;
         }`);
+    if (armor) armor(sh, true);   // bent along the spine (the armour plates); after the lines above so vWP sees the bent position
   };
-  m.customProgramCacheKey = () => 'wyrm-skin' + (map ? '-map' : '') + (glowFromMap ? '-glowmap' : '');
+  m.customProgramCacheKey = () => 'wyrm-skin' + (map ? '-map' : '') + (glowFromMap ? '-glowmap' : '') + (armor ? '-armor' : '');
   return m;
 }
 
@@ -162,6 +164,102 @@ export function createWyrm(scene, magic, { riftAt = new THREE.Vector3(0, 0, -3.6
   const spineGeo = new THREE.ConeGeometry(0.07, 0.55, 8, 4); spineGeo.translate(0, 0.275, 0);
   { const p = spineGeo.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setZ(i, p.getZ(i) - 0.25 * (y / 0.55) ** 2); } spineGeo.computeVertexNormals(); }
   const spines = new THREE.InstancedMesh(spineGeo, skin, NS); spines.castShadow = true; spines.frustumCulled = false; group.add(spines);
+
+  // ---------------- armoured body: art/props/wyrm_segment.glb (a Tripo model of one ring of obsidian plates with two
+  // dorsal spikes), chained ARM.k times along the body and bent to it on the GPU: each vertex carries its distance from
+  // the neck (metres) and its place around the ring (in body radii); the vertex shader looks the spine up in a small
+  // float texture rebuilt every frame (position + radius, back, side, tangent per ring, and arc length -> ring), so
+  // the plates follow every curve without gaps and keep their size however far the wyrm stretches. The old tube
+  // stays underneath, a touch thinner; the procedural spines go once the plates are in (they carry their own).
+  const ARM = { ready: false, k: 22, len: 1.0, over: 0.16, dmax: 24, W: 128 };
+  const spineData = new Float32Array(ARM.W * 5 * 4);
+  const spineTex = new THREE.DataTexture(spineData, ARM.W, 5, THREE.RGBAFormat, THREE.FloatType);
+  spineTex.minFilter = spineTex.magFilter = THREE.NearestFilter; spineTex.needsUpdate = true;
+  shared.uSpine = { value: spineTex }; shared.uArmStart = { value: 0 };
+  const SPINE_GLSL = `
+    uniform sampler2D uSpine; uniform float uArmStart; attribute vec3 aArm;
+    vec4 spineRow(float row, float f, float n) {   // f: fractional texel index, linear between neighbours
+      float i0 = clamp(floor(f), 0.0, n - 1.0), i1 = min(i0 + 1.0, n - 1.0), t = clamp(f - i0, 0.0, 1.0);
+      return mix(texelFetch(uSpine, ivec2(int(i0), int(row)), 0), texelFetch(uSpine, ivec2(int(i1), int(row)), 0), t);
+    }
+    void spineFrame(out vec3 P, out float R, out vec3 N, out vec3 B, out vec3 T) {
+      float d = aArm.z + uArmStart;                                   // metres back from the neck
+      float s = spineRow(4.0, d / ${(24 / 127).toFixed(6)}, 128.0).x;  // -> body parameter (0 rift .. 1 neck)
+      float f = s * ${(NR - 1).toFixed(1)};
+      vec4 pr = spineRow(0.0, f, ${NR.toFixed(1)}); P = pr.xyz; R = pr.w;
+      N = normalize(spineRow(1.0, f, ${NR.toFixed(1)}).xyz); B = normalize(spineRow(2.0, f, ${NR.toFixed(1)}).xyz); T = normalize(spineRow(3.0, f, ${NR.toFixed(1)}).xyz);
+    }`;
+  const armorDeform = (sh, withNormal) => {
+    sh.uniforms.uSpine = shared.uSpine; sh.uniforms.uArmStart = shared.uArmStart;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + SPINE_GLSL);
+    if (withNormal) sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+      vec3 sP, sN, sB, sT; float sR; spineFrame(sP, sR, sN, sB, sT);
+      objectNormal = normalize(sB * objectNormal.x + sN * objectNormal.y - sT * objectNormal.z);`);
+    sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      ${withNormal ? '' : 'vec3 sP, sN, sB, sT; float sR; spineFrame(sP, sR, sN, sB, sT);'}
+      transformed = sP + (sB * aArm.x + sN * aArm.y) * sR;`);
+  };
+  new GLTFLoader().loadAsync('art/props/wyrm_segment.glb').then(g => {
+    const m = g.scene; m.updateMatrixWorld(true);
+    let src = null; m.traverse(o => { if (o.isMesh && !src) src = o; });
+    const geo = src.geometry.clone().applyMatrix4(src.matrixWorld);
+    geo.computeBoundingBox(); const c = geo.boundingBox.getCenter(new THREE.Vector3());
+    geo.applyMatrix4(new THREE.Matrix4().makeRotationY(SEG_YAW).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y + SEG_DROP, -c.z)));
+    geo.computeBoundingBox(); const bb = geo.boundingBox, half = (bb.max.x - bb.min.x) / 2, L = bb.max.z - bb.min.z;
+    // k copies, each ARM.len metres long (plus its overlap), laid head to tail
+    const P = geo.attributes.position, Nn = geo.attributes.normal, UV = geo.attributes.uv, n = P.count, K = ARM.k;
+    const pos = new Float32Array(n * K * 3), nor = new Float32Array(n * K * 3), uv = new Float32Array(n * K * 2), arm = new Float32Array(n * K * 3);
+    const index = geo.index ? geo.index.array : null, idx = [];
+    for (let k = 0; k < K; k++) {
+      for (let v = 0; v < n; v++) {
+        const o = k * n + v, u = (P.getZ(v) - bb.min.z) / L;   // 0 at the end that points to the neck
+        pos.set([P.getX(v), P.getY(v), P.getZ(v)], o * 3); nor.set([Nn.getX(v), Nn.getY(v), Nn.getZ(v)], o * 3);
+        uv.set([UV.getX(v), UV.getY(v)], o * 2);
+        arm.set([P.getX(v) / half * 1.06, P.getY(v) / half * 1.06, (k + u * (1 + ARM.over)) * ARM.len], o * 3);
+      }
+      if (index) for (let t = 0; t < index.length; t++) idx.push(index[t] + k * n);
+    }
+    const big = new THREE.BufferGeometry();
+    big.setAttribute('position', new THREE.BufferAttribute(pos, 3)); big.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    big.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); big.setAttribute('aArm', new THREE.BufferAttribute(arm, 3));
+    if (idx.length) big.setIndex(idx);
+    const sm = src.material;
+    const mat = skinMaterial(shared, { map: sm.map, normalMap: sm.normalMap, glowFromMap: true, armor: armorDeform });
+    mat.roughnessMap = sm.roughnessMap; mat.metalnessMap = sm.metalnessMap;
+    const mesh = new THREE.Mesh(big, mat); mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = true;
+    const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+    depth.onBeforeCompile = sh => armorDeform(sh, false); depth.customProgramCacheKey = () => 'wyrm-armor-depth';
+    mesh.customDepthMaterial = depth;
+    group.add(mesh);
+    ARM.ready = true; ARM.mesh = mesh; spines.visible = false;
+  }).catch(e => console.warn('[wyrm] armour', e));
+  const arcTmp = new Float32Array(NR);
+  function updateSpineTex() {
+    const W = ARM.W, D = spineData, dis = 1 - 0.6 * S.dissolve;
+    for (let i = 0; i < NR; i++) {
+      const s = i / (NR - 1), r = radiusAt(s) * dis * Math.min(1, s / 0.04);   // pinched to nothing at the rift
+      D.set([pts[i].x, pts[i].y, pts[i].z, r], (0 * W + i) * 4);
+      D.set([nrm[i].x, nrm[i].y, nrm[i].z, 0], (1 * W + i) * 4);
+      D.set([bin[i].x, bin[i].y, bin[i].z, 0], (2 * W + i) * 4);
+      D.set([tan[i].x, tan[i].y, tan[i].z, 0], (3 * W + i) * 4);
+    }
+    // arc length from the neck end, then the inverse: ring parameter s at evenly spaced distances (0..dmax m)
+    arcTmp[NR - 1] = 0;
+    for (let i = NR - 2; i >= 0; i--) arcTmp[i] = arcTmp[i + 1] + pts[i].distanceTo(pts[i + 1]);
+    let i = NR - 1;
+    for (let j = 0; j < W; j++) {
+      const d = j * ARM.dmax / (W - 1);
+      while (i > 0 && arcTmp[i - 1] < d) i--;
+      let s;
+      if (i === 0 && arcTmp[0] <= d) s = 0;
+      else { const a = arcTmp[i], b = arcTmp[Math.max(0, i - 1)]; s = (i - THREE.MathUtils.clamp((d - a) / Math.max(1e-5, b - a), 0, 1)) / (NR - 1); }
+      D[(4 * W + j) * 4] = s;
+    }
+    // the plates start just behind the collar (s = 0.9)
+    const f = 0.9 * (NR - 1), i0 = Math.floor(f);
+    shared.uArmStart.value = arcTmp[i0] + (arcTmp[Math.min(NR - 1, i0 + 1)] - arcTmp[i0]) * (f - i0);
+    spineTex.needsUpdate = true;
+  }
 
   // ---------------- head: Tripo model when it loads, a procedural stand-in until then
   const head = new THREE.Group(); group.add(head);
@@ -332,7 +430,7 @@ export function createWyrm(scene, magic, { riftAt = new THREE.Vector3(0, 0, -3.6
     }
     const v = new THREE.Vector3(), d = new THREE.Vector3();
     for (let r = 0; r < NR; r++) {
-      const s = r / (NR - 1), rad = radiusAt(s) * (1 - 0.6 * S.dissolve);
+      const s = r / (NR - 1), rad = radiusAt(s) * (1 - 0.6 * S.dissolve) * (ARM.ready && s < 0.9 ? 0.93 : 1);
       for (let k = 0; k <= RS; k++) {
         const a = (k / RS) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
         // flatter belly (the -normal side), a slight keel on the back
@@ -357,6 +455,7 @@ export function createWyrm(scene, magic, { riftAt = new THREE.Vector3(0, 0, -3.6
       sc.set(sz, sz, sz); m4.compose(at, q, sc); spines.setMatrixAt(k, m4);
     }
     spines.instanceMatrix.needsUpdate = true;
+    if (ARM.ready) updateSpineTex();
   }
 
   // damageable parts (registered with magic.targets while alive; order matters to main.js: heart, head, body)
@@ -535,7 +634,7 @@ export function createWyrm(scene, magic, { riftAt = new THREE.Vector3(0, 0, -3.6
       const hi = Math.floor(NR * 0.4);   // the chest: below the neck in every pose
       // the heart sits just under the scales on the side facing Harry, so it can be seen (and aimed at)
       const toHarry = harry.clone().add(new THREE.Vector3(0, 1.4, 0)).sub(pts[hi]); toHarry.addScaledVector(tan[hi], -toHarry.dot(tan[hi])).normalize();
-      heart.position.copy(pts[hi]).addScaledVector(toHarry, radiusAt(hi / (NR - 1)) * 0.92);
+      heart.position.copy(pts[hi]).addScaledVector(toHarry, radiusAt(hi / (NR - 1)) * (ARM.ready ? 1.14 : 0.92));   // (out past the armour plates)
       S.heartOpen += (openTarget - S.heartOpen) * (1 - Math.exp(-dt * 5));
       shared.uHeartPos.value.copy(heart.position); shared.uHeartOpen.value = S.heartOpen;
       heart.scale.setScalar((0.2 + 0.9 * S.heartOpen) * (0.9 + 0.1 * Math.sin(t * 9)));
