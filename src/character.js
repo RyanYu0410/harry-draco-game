@@ -23,6 +23,22 @@ function makeInPlace(clip, rest, unit = 1) {
   return speed;
 }
 
+// Remove the hips' turn about the vertical from a clip (turn-in-place steps): the feet still step round, the body
+// keeps its starting heading, and the game turns the whole character at the clip's pace instead. Returns the total
+// turn the clip made (radians, + = to the left).
+function stripYaw(clip) {
+  const tr = clip.tracks.find(t => /Hips\.quaternion$/.test(t.name)); if (!tr) return 0;
+  const v = tr.values, n = v.length / 4, q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), f = new THREE.Vector3();
+  const yawOf = qq => { f.set(0, 0, 1).applyQuaternion(qq); return Math.atan2(f.x, f.z); };
+  q.fromArray(v, 0); const y0 = yawOf(q); let last = y0, acc = 0;
+  for (let i = 0; i < n; i++) {
+    q.fromArray(v, i * 4); const y = yawOf(q);
+    let d = y - last; d = Math.atan2(Math.sin(d), Math.cos(d)); acc += d; last = y;
+    q.premultiply(new THREE.Quaternion().setFromAxisAngle(up, -acc)).toArray(v, i * 4);
+  }
+  return acc;
+}
+
 // Frames [a, b] whose poses and pose velocities match best, for a seamless loop.
 export function findLoop(mixer, model, clip, { from, to, minLen, maxLen }) {
   const names = ['Hips', 'Spine', 'Spine2', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm'];
@@ -154,6 +170,23 @@ export async function loadCharacter(url, { idle = ['idle_calm', 'look_around'], 
   const acts = { idle: mixer.clipAction(idleClip), walk: mixer.clipAction(walkClip), run: mixer.clipAction(runClip) };
   for (const a of Object.values(acts)) { a.play(); a.setEffectiveWeight(0); }
   acts.idle.setEffectiveWeight(1);
+  // the battle set (motion/clips_v6.csv) where this build has it: a guarded ready stance for the idle, a low fast run,
+  // and sidesteps for moving while facing a target. setStyle('battle') eases them in over the calm set.
+  const bat = {};
+  { const bi = pick(['battle_idle_a', 'battle_idle_b']);
+    if (bi) { const c = clip(bi).clone(); inPlace(c); bat.idle = mixer.clipAction(c); }
+    if (clip('battle_run')) {
+      const [a, b] = findLoop(mixer, model, clip('battle_run'), { from: 1.2, to: Math.min(5.2, clip('battle_run').duration - 0.3), minLen: 0.55, maxLen: 1.6 });
+      bat.runClip = makeLoop(clip('battle_run'), 'brunloop', a, b); inPlace(bat.runClip);
+      bat.runSpeed = bat.runClip.userData?.speed || runSpeed; bat.run = mixer.clipAction(bat.runClip); bat.runPhase = footPhase(mixer, model, bat.runClip);
+    }
+    for (const s of ['l', 'r']) if (clip('battle_strafe_' + s)) {
+      const c = clip('battle_strafe_' + s), [a, b] = findLoop(mixer, model, c, { from: 1.0, to: Math.min(5.2, c.duration - 0.3), minLen: 0.6, maxLen: 2.0 });
+      const lc = makeLoop(c, 'strafe' + s, a, b); inPlace(lc); bat['strafe_' + s] = mixer.clipAction(lc); bat['strafe_' + s].userData = { dur: lc.duration };
+    }
+    for (const k of ['idle', 'run', 'strafe_l', 'strafe_r']) if (bat[k]) { bat[k].play(); bat[k].setEffectiveWeight(0); }
+  }
+  let styleW = 0, styleWant = 0, strafeW = 0;
   console.info(`[char] walk ${walkSpeed.toFixed(2)} m/s, run ${runSpeed.toFixed(2)} m/s`);
 
   const w = { idle: 1, walk: 0, run: 0 };
@@ -394,23 +427,34 @@ export async function loadCharacter(url, { idle = ['idle_calm', 'look_around'], 
     // speed in m/s drives the blend; the clips play at a rate matched to it so feet don't skate
     update(dt, speed) {
       this.speed = speed;
-      const tw = speed < 0.05 ? { idle: 1, walk: 0, run: 0 }
-        : speed <= walkSpeed ? { idle: 0, walk: 1, run: 0 }
+      // below ~40% of the walk speed the walk fades out into the idle (a walk cycle played slower than that, or at a
+      // floor rate while the body barely moves, is what makes feet skate on starts and stops)
+      const ws = THREE.MathUtils.smoothstep(speed, 0.04, walkSpeed * 0.4);
+      const tw = speed < 0.04 ? { idle: 1, walk: 0, run: 0 }
+        : speed <= walkSpeed ? { idle: 1 - ws, walk: ws, run: 0 }
         : (() => { const k = Math.min(1, (speed - walkSpeed) / Math.max(0.1, runSpeed - walkSpeed)); return { idle: 0, walk: 1 - k, run: k }; })();
       const r = 1 - Math.exp(-dt * 5.5);   // a bit slower than before: softer starts and stops
       for (const k in w) w[k] += (tw[k] - w[k]) * r;
       const g = oneShot ? 1 - oneShot.w : 1;
-      acts.idle.setEffectiveWeight(w.idle * g);
-      acts.walk.setEffectiveWeight(w.walk * g);
-      acts.run.setEffectiveWeight(w.run * g);
+      styleW += (styleWant - styleW) * (1 - Math.exp(-dt * 4));
+      // sidestepping (battle, facing a target): ctx.strafe = -1 (left) .. 1 (right) replaces the walk
+      const st = this.ctx.strafe ?? 0, sw = (bat.strafe_l && bat.strafe_r) ? styleW * THREE.MathUtils.smoothstep(Math.abs(st), 0.35, 0.75) : 0;
+      strafeW += (sw - strafeW) * (1 - Math.exp(-dt * 8));
+      const bi = bat.idle ? styleW : 0, br = bat.run ? styleW : 0;
+      acts.idle.setEffectiveWeight(w.idle * g * (1 - bi)); bat.idle?.setEffectiveWeight(w.idle * g * bi);
+      acts.walk.setEffectiveWeight(w.walk * g * (1 - strafeW));
+      if (bat.strafe_l) { bat.strafe_l.setEffectiveWeight(w.walk * g * strafeW * (st < 0 ? 1 : 0)); bat.strafe_r.setEffectiveWeight(w.walk * g * strafeW * (st >= 0 ? 1 : 0));
+        for (const a of [bat.strafe_l, bat.strafe_r]) a.timeScale = THREE.MathUtils.clamp(speed / walkSpeed, 0.5, 1.5); }
+      acts.run.setEffectiveWeight(w.run * g * (1 - br)); bat.run?.setEffectiveWeight(w.run * g * br);
       // one shared stride phase drives both loops (each offset so phase 0 is "left foot forward" in both), advancing
       // at the weight-blended cadence: walk and run then always blend in step
-      const wr = THREE.MathUtils.clamp(speed / walkSpeed, 0.6, 1.6) / walkClip.duration, rr = THREE.MathUtils.clamp(speed / runSpeed, 0.7, 1.3) / runClip.duration;
+      const wr = THREE.MathUtils.clamp(speed / walkSpeed, 0.4, 1.6) / walkClip.duration, rr = THREE.MathUtils.clamp(speed / runSpeed, 0.7, 1.3) / runClip.duration;
       const lw = w.walk + w.run;
       if (lw > 1e-3) stride = (stride + dt * (w.walk * wr + w.run * rr) / lw) % 1;
       acts.walk.timeScale = 0; acts.run.timeScale = 0;
       acts.walk.time = ((stride + phase0.walk) % 1) * walkClip.duration;
       acts.run.time = ((stride + phase0.run) % 1) * runClip.duration;
+      if (bat.run) { bat.run.timeScale = 0; bat.run.time = ((stride + bat.runPhase) % 1) * bat.runClip.duration; }
       if (prevShot) {   // the gesture a new one replaced: fades out under it instead of popping off
         prevShot.w -= dt / 0.3; prevShot.act.setEffectiveWeight(Math.max(0, prevShot.w) * (oneShot ? 1 - oneShot.w : 1));
         if (prevShot.w <= 0) { prevShot.act.stop(); prevShot = null; }
@@ -455,6 +499,22 @@ export async function loadCharacter(url, { idle = ['idle_calm', 'look_around'], 
       const act = mixer.clipAction(sub); act.reset(); act.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1); act.clampWhenFinished = true; act.timeScale = rate; act.play();
       oneShot = { act, t: 0, end: sub.duration / rate, w: 0, w0, hold, name };
       return oneShot;
+    },
+    // 'calm' or 'battle' locomotion
+    setStyle(name) { styleWant = name === 'battle' && (bat.idle || bat.run) ? 1 : 0; },
+    get style() { return styleWant ? 'battle' : 'calm'; },
+    // turn on the spot with stepping feet: plays the turn clip (its body turn removed) and returns { secs, angle } so
+    // the caller turns the root by `angle` over `secs`; null if this build has no turn clips or is busy
+    turnStep(delta, rate = 1.15) {
+      if (oneShot) return null;
+      const name = Math.abs(delta) > 2.2 ? 'turn_180' : delta > 0 ? 'turn_l90' : 'turn_r90';
+      const c = clip(name); if (!c) return null;
+      const key = name + '_noyaw';
+      if (!subCache.has(key)) { const s2 = c.clone(); s2.name = key; inPlace(s2); s2.userData = { turn: stripYaw(s2) }; subCache.set(key, s2); }
+      const sub = subCache.get(key);
+      const act = mixer.clipAction(sub); act.reset(); act.setLoop(THREE.LoopOnce, 1); act.clampWhenFinished = true; act.timeScale = rate; act.play();
+      oneShot = { act, t: 0, end: sub.duration / rate, w: 0, w0: 0, hold: false, name: key };
+      return { secs: sub.duration / rate, angle: delta };
     },
     // let a held gesture go: it fades back into locomotion over half a second
     release() { if (oneShot?.hold) { oneShot.hold = false; oneShot.end = oneShot.t + 0.5; } },

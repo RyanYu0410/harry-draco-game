@@ -1,0 +1,834 @@
+{
+"npc_student_a|Did you hear Potter set a desk on fire in Charms?": {
+"file": "2d0d3d8b8aa4.ogg",
+"dur": 3.625
+},
+"npc_student_c|Did you hear Potter set a desk on fire in Charms?": {
+"file": "f80ca5df2570.ogg",
+"dur": 4.0
+},
+"npc_student_b|Did you hear Potter set a desk on fire in Charms?": {
+"file": "cb064c8596e9.ogg",
+"dur": 3.575
+},
+"npc_student_d|Did you hear Potter set a desk on fire in Charms?": {
+"file": "38cc13cb4f1c.ogg",
+"dur": 3.625
+},
+"npc_student_a|The whole desk?": {
+"file": "34b37b1274be.ogg",
+"dur": 1.4
+},
+"npc_student_c|The whole desk?": {
+"file": "3cfe1c788baf.ogg",
+"dur": 1.625
+},
+"npc_student_b|The whole desk?": {
+"file": "6b47ac6bded7.ogg",
+"dur": 1.625
+},
+"npc_student_d|The whole desk?": {
+"file": "643dbb6e0637.ogg",
+"dur": 1.65
+},
+"npc_student_a|Just the legs. Then the rest.": {
+"file": "0d2bb937d16e.ogg",
+"dur": 2.525
+},
+"npc_student_c|Just the legs. Then the rest.": {
+"file": "7b56ce9db129.ogg",
+"dur": 2.65
+},
+"npc_student_b|Just the legs. Then the rest.": {
+"file": "00f108a61c27.ogg",
+"dur": 2.4
+},
+"npc_student_d|Just the legs. Then the rest.": {
+"file": "ca32acb35ff5.ogg",
+"dur": 2.45
+},
+"npc_student_a|Honestly, that tracks.": {
+"file": "247a196884d4.ogg",
+"dur": 2.4
+},
+"npc_student_c|Honestly, that tracks.": {
+"file": "2fc9b2561940.ogg",
+"dur": 2.225
+},
+"npc_student_b|Honestly, that tracks.": {
+"file": "05ddaafbd71c.ogg",
+"dur": 2.125
+},
+"npc_student_d|Honestly, that tracks.": {
+"file": "57b7dc47e3e1.ogg",
+"dur": 2.175
+},
+"npc_student_a|The fountain's running again.": {
+"file": "1a3a710fbfa4.ogg",
+"dur": 2.5
+},
+"npc_student_c|The fountain's running again.": {
+"file": "28ac5eea7085.ogg",
+"dur": 2.6
+},
+"npc_student_b|The fountain's running again.": {
+"file": "4cd6619f3b8d.ogg",
+"dur": 2.3
+},
+"npc_student_d|The fountain's running again.": {
+"file": "dd88ebd5c23b.ogg",
+"dur": 2.325
+},
+"npc_student_a|Someone fixed it after the toad incident.": {
+"file": "350adbc8eaa5.ogg",
+"dur": 3.3
+},
+"npc_student_c|Someone fixed it after the toad incident.": {
+"file": "d87455dadf7f.ogg",
+"dur": 3.475
+},
+"npc_student_b|Someone fixed it after the toad incident.": {
+"file": "46b474f65320.ogg",
+"dur": 3.125
+},
+"npc_student_d|Someone fixed it after the toad incident.": {
+"file": "ca3f909155ee.ogg",
+"dur": 3.175
+},
+"npc_student_a|I'm not asking about the toad incident.": {
+"file": "24dec70cd66e.ogg",
+"dur": 3.075
+},
+"npc_student_c|I'm not asking about the toad incident.": {
+"file": "181a2d68921d.ogg",
+"dur": 3.275
+},
+"npc_student_b|I'm not asking about the toad incident.": {
+"file": "77c729ddff8a.ogg",
+"dur": 2.85
+},
+"npc_student_d|I'm not asking about the toad incident.": {
+"file": "eb8228cee6c5.ogg",
+"dur": 3.0
+},
+"npc_student_a|Good. Nobody is.": {
+"file": "5cb85669b6ea.ogg",
+"dur": 2.1
+},
+"npc_student_c|Good. Nobody is.": {
+"file": "4ce4b6fcb0e8.ogg",
+"dur": 2.125
+},
+"npc_student_b|Good. Nobody is.": {
+"file": "a85a9f14dc23.ogg",
+"dur": 1.975
+},
+"npc_student_d|Good. Nobody is.": {
+"file": "c0f889d47513.ogg",
+"dur": 2.075
+},
+"npc_student_a|Look at that sky. It's nearly orange.": {
+"file": "7b77f605dce8.ogg",
+"dur": 3.0
+},
+"npc_student_c|Look at that sky. It's nearly orange.": {
+"file": "26868bec24d1.ogg",
+"dur": 3.3
+},
+"npc_student_b|Look at that sky. It's nearly orange.": {
+"file": "d900c6dcd9f3.ogg",
+"dur": 2.875
+},
+"npc_student_d|Look at that sky. It's nearly orange.": {
+"file": "266f261a925d.ogg",
+"dur": 2.975
+},
+"npc_student_a|Sunset over the towers. It never gets old.": {
+"file": "70c9ea243580.ogg",
+"dur": 3.375
+},
+"npc_student_c|Sunset over the towers. It never gets old.": {
+"file": "ed05d99c86a8.ogg",
+"dur": 3.7
+},
+"npc_student_b|Sunset over the towers. It never gets old.": {
+"file": "47f19d4e8963.ogg",
+"dur": 3.225
+},
+"npc_student_d|Sunset over the towers. It never gets old.": {
+"file": "4e436efa5a4e.ogg",
+"dur": 3.3
+},
+"npc_student_a|You say that every evening.": {
+"file": "84ff3ec47e93.ogg",
+"dur": 2.575
+},
+"npc_student_c|You say that every evening.": {
+"file": "e2706bf76cd2.ogg",
+"dur": 2.6
+},
+"npc_student_b|You say that every evening.": {
+"file": "5278f6a9ac8a.ogg",
+"dur": 2.375
+},
+"npc_student_d|You say that every evening.": {
+"file": "ee23d5e438ce.ogg",
+"dur": 2.45
+},
+"npc_student_a|And it's true every evening.": {
+"file": "e04c42dd7a37.ogg",
+"dur": 2.575
+},
+"npc_student_c|And it's true every evening.": {
+"file": "983174735319.ogg",
+"dur": 2.625
+},
+"npc_student_b|And it's true every evening.": {
+"file": "9926b48f7849.ogg",
+"dur": 2.375
+},
+"npc_student_d|And it's true every evening.": {
+"file": "0c9921ae391c.ogg",
+"dur": 2.425
+},
+"npc_student_a|Library after dinner?": {
+"file": "bbe4aa79932b.ogg",
+"dur": 2.0
+},
+"npc_student_c|Library after dinner?": {
+"file": "04dae5b2cdba.ogg",
+"dur": 2.35
+},
+"npc_student_b|Library after dinner?": {
+"file": "6bba4fde77ff.ogg",
+"dur": 2.175
+},
+"npc_student_d|Library after dinner?": {
+"file": "967887e6f834.ogg",
+"dur": 2.225
+},
+"npc_student_a|If you're helping me with the essay.": {
+"file": "28a1dc1411e9.ogg",
+"dur": 2.45
+},
+"npc_student_c|If you're helping me with the essay.": {
+"file": "e96bf53bbac7.ogg",
+"dur": 2.825
+},
+"npc_student_b|If you're helping me with the essay.": {
+"file": "de6d4353abeb.ogg",
+"dur": 2.45
+},
+"npc_student_d|If you're helping me with the essay.": {
+"file": "3f9b8ca6fb96.ogg",
+"dur": 2.525
+},
+"npc_student_a|I'm helping you start the essay.": {
+"file": "4419f6cd7541.ogg",
+"dur": 2.55
+},
+"npc_student_c|I'm helping you start the essay.": {
+"file": "9e4837a5ea25.ogg",
+"dur": 2.475
+},
+"npc_student_b|I'm helping you start the essay.": {
+"file": "73c0db89322b.ogg",
+"dur": 2.525
+},
+"npc_student_d|I'm helping you start the essay.": {
+"file": "bb35f1547287.ogg",
+"dur": 2.6
+},
+"npc_student_a|Fair.": {
+"file": "25d140c63b27.ogg",
+"dur": 0.825
+},
+"npc_student_c|Fair.": {
+"file": "4eaa2148c86a.ogg",
+"dur": 1.1
+},
+"npc_student_b|Fair.": {
+"file": "82c69b925031.ogg",
+"dur": 0.725
+},
+"npc_student_d|Fair.": {
+"file": "fe9d943d1a62.ogg",
+"dur": 0.725
+},
+"npc_student_a|This one's got a whole chapter on moon charts.": {
+"file": "2f0fb8cd7e01.ogg",
+"dur": 3.425
+},
+"npc_student_c|This one's got a whole chapter on moon charts.": {
+"file": "aaca0629af11.ogg",
+"dur": 3.55
+},
+"npc_student_b|This one's got a whole chapter on moon charts.": {
+"file": "1c0e948a7319.ogg",
+"dur": 3.225
+},
+"npc_student_d|This one's got a whole chapter on moon charts.": {
+"file": "271cb3556a70.ogg",
+"dur": 3.325
+},
+"npc_student_a|Read me the good bits.": {
+"file": "4e3091f075bd.ogg",
+"dur": 2.175
+},
+"npc_student_c|Read me the good bits.": {
+"file": "43bd86379a16.ogg",
+"dur": 1.975
+},
+"npc_student_b|Read me the good bits.": {
+"file": "e8d05b4a58e6.ogg",
+"dur": 2.05
+},
+"npc_student_d|Read me the good bits.": {
+"file": "85c6ed930bd0.ogg",
+"dur": 2.1
+},
+"npc_student_a|There aren't any good bits.": {
+"file": "b0c6a5148665.ogg",
+"dur": 2.15
+},
+"npc_student_c|There aren't any good bits.": {
+"file": "050b5cb30ed9.ogg",
+"dur": 2.15
+},
+"npc_student_b|There aren't any good bits.": {
+"file": "0fb0e1f8001f.ogg",
+"dur": 2.125
+},
+"npc_student_d|There aren't any good bits.": {
+"file": "364d3a523f62.ogg",
+"dur": 2.2
+},
+"npc_student_a|Then why are you still reading it?": {
+"file": "c5fabbe46d6d.ogg",
+"dur": 2.4
+},
+"npc_student_c|Then why are you still reading it?": {
+"file": "cd23992564a0.ogg",
+"dur": 2.625
+},
+"npc_student_b|Then why are you still reading it?": {
+"file": "1935d63b05e2.ogg",
+"dur": 2.5
+},
+"npc_student_d|Then why are you still reading it?": {
+"file": "e4dd1d5c941b.ogg",
+"dur": 2.55
+},
+"npc_student_a|The moonlight through those windows is lovely.": {
+"file": "7f5bcf71fbc8.ogg",
+"dur": 3.325
+},
+"npc_student_c|The moonlight through those windows is lovely.": {
+"file": "56c5d64c5e15.ogg",
+"dur": 3.375
+},
+"npc_student_b|The moonlight through those windows is lovely.": {
+"file": "906b26916ff3.ogg",
+"dur": 3.075
+},
+"npc_student_d|The moonlight through those windows is lovely.": {
+"file": "3bb4714abc61.ogg",
+"dur": 3.175
+},
+"npc_student_a|It's also the only light I can read by.": {
+"file": "72556ba64249.ogg",
+"dur": 3.225
+},
+"npc_student_c|It's also the only light I can read by.": {
+"file": "086b2cc8029f.ogg",
+"dur": 3.525
+},
+"npc_student_b|It's also the only light I can read by.": {
+"file": "a2f244f08267.ogg",
+"dur": 3.125
+},
+"npc_student_d|It's also the only light I can read by.": {
+"file": "57d3ff605b6e.ogg",
+"dur": 3.2
+},
+"npc_student_a|Romantic and practical.": {
+"file": "81639d77e39b.ogg",
+"dur": 2.475
+},
+"npc_student_c|Romantic and practical.": {
+"file": "bfda0057e9d4.ogg",
+"dur": 2.55
+},
+"npc_student_b|Romantic and practical.": {
+"file": "04d779489aa1.ogg",
+"dur": 2.3
+},
+"npc_student_d|Romantic and practical.": {
+"file": "8c499b16e34b.ogg",
+"dur": 2.375
+},
+"npc_student_a|Shh. The librarian.": {
+"file": "1321a32ebb8c.ogg",
+"dur": 2.7
+},
+"npc_student_c|Shh. The librarian.": {
+"file": "e1a26bfbb04e.ogg",
+"dur": 2.675
+},
+"npc_student_b|Shh. The librarian.": {
+"file": "f13a71cb48e6.ogg",
+"dur": 2.425
+},
+"npc_student_d|Shh. The librarian.": {
+"file": "6dfef68462f5.ogg",
+"dur": 2.475
+},
+"npc_student_a|Have you seen the top shelf? Who even reaches that?": {
+"file": "1dd369c68882.ogg",
+"dur": 3.55
+},
+"npc_student_c|Have you seen the top shelf? Who even reaches that?": {
+"file": "e8f8a0066268.ogg",
+"dur": 3.775
+},
+"npc_student_b|Have you seen the top shelf? Who even reaches that?": {
+"file": "4090321f68b7.ogg",
+"dur": 3.5
+},
+"npc_student_d|Have you seen the top shelf? Who even reaches that?": {
+"file": "616cfdb4c5f3.ogg",
+"dur": 3.65
+},
+"npc_student_a|There's a gallery, you know. With stairs.": {
+"file": "117b5544cd24.ogg",
+"dur": 2.825
+},
+"npc_student_c|There's a gallery, you know. With stairs.": {
+"file": "d42266c41759.ogg",
+"dur": 3.025
+},
+"npc_student_b|There's a gallery, you know. With stairs.": {
+"file": "a7b79d34a500.ogg",
+"dur": 2.7
+},
+"npc_student_d|There's a gallery, you know. With stairs.": {
+"file": "5e9cfbaf9db9.ogg",
+"dur": 2.8
+},
+"npc_student_a|Stairs are for people with time.": {
+"file": "5f19774e2ac2.ogg",
+"dur": 2.7
+},
+"npc_student_c|Stairs are for people with time.": {
+"file": "a8e141eb0777.ogg",
+"dur": 2.675
+},
+"npc_student_b|Stairs are for people with time.": {
+"file": "a0dbf5654c93.ogg",
+"dur": 2.525
+},
+"npc_student_d|Stairs are for people with time.": {
+"file": "1826be5968d2.ogg",
+"dur": 2.6
+},
+"npc_student_a|We're in a library at midnight.": {
+"file": "f09dde727114.ogg",
+"dur": 2.475
+},
+"npc_student_c|We're in a library at midnight.": {
+"file": "13de991a9121.ogg",
+"dur": 2.9
+},
+"npc_student_b|We're in a library at midnight.": {
+"file": "311ca173464b.ogg",
+"dur": 2.475
+},
+"npc_student_d|We're in a library at midnight.": {
+"file": "a23c43774b7b.ogg",
+"dur": 2.575
+},
+"npc_student_a|Malfoy's teaching Potter? Here?": {
+"file": "37953ab0a2e4.ogg",
+"dur": 3.025
+},
+"npc_student_c|Malfoy's teaching Potter? Here?": {
+"file": "64d496f14c34.ogg",
+"dur": 3.0
+},
+"npc_student_b|Malfoy's teaching Potter? Here?": {
+"file": "0869d42e4b1b.ogg",
+"dur": 2.7
+},
+"npc_student_d|Malfoy's teaching Potter? Here?": {
+"file": "998ab1d7b36e.ogg",
+"dur": 2.775
+},
+"npc_student_a|Don't stare. Just... read.": {
+"file": "7a366a833ca1.ogg",
+"dur": 2.525
+},
+"npc_student_c|Don't stare. Just... read.": {
+"file": "d4b2d95f7113.ogg",
+"dur": 2.45
+},
+"npc_student_b|Don't stare. Just... read.": {
+"file": "5adf01d34754.ogg",
+"dur": 2.325
+},
+"npc_student_d|Don't stare. Just... read.": {
+"file": "68afbded4c2e.ogg",
+"dur": 2.375
+},
+"npc_student_a|I'm reading. Very hard.": {
+"file": "351a4331d206.ogg",
+"dur": 2.475
+},
+"npc_student_c|I'm reading. Very hard.": {
+"file": "06291b7283d8.ogg",
+"dur": 2.45
+},
+"npc_student_b|I'm reading. Very hard.": {
+"file": "bb1b0cf9dae4.ogg",
+"dur": 2.275
+},
+"npc_student_d|I'm reading. Very hard.": {
+"file": "12382aa51c96.ogg",
+"dur": 2.35
+},
+"npc_student_a|Your book's upside down.": {
+"file": "e210655c36fc.ogg",
+"dur": 2.05
+},
+"npc_student_c|Your book's upside down.": {
+"file": "72fb649704c4.ogg",
+"dur": 2.4
+},
+"npc_student_b|Your book's upside down.": {
+"file": "c62598bb6f75.ogg",
+"dur": 2.225
+},
+"npc_student_d|Your book's upside down.": {
+"file": "3e8c4bc360ad.ogg",
+"dur": 2.3
+},
+"npc_villager_a|Morning. Lovely and still, isn't it?": {
+"file": "421ab22b507a.ogg",
+"dur": 3.325
+},
+"npc_villager_c|Morning. Lovely and still, isn't it?": {
+"file": "6f18be94486a.ogg",
+"dur": 3.15
+},
+"npc_villager_b|Morning. Lovely and still, isn't it?": {
+"file": "7c4905fe1d5b.ogg",
+"dur": 2.9
+},
+"npc_villager_d|Morning. Lovely and still, isn't it?": {
+"file": "6818fa57fba9.ogg",
+"dur": 3.05
+},
+"npc_villager_a|Mist on the fields again. It'll burn off by ten.": {
+"file": "fc87a2b029b6.ogg",
+"dur": 4.375
+},
+"npc_villager_c|Mist on the fields again. It'll burn off by ten.": {
+"file": "5cc71f860c92.ogg",
+"dur": 3.875
+},
+"npc_villager_b|Mist on the fields again. It'll burn off by ten.": {
+"file": "cdf06eed53f3.ogg",
+"dur": 3.85
+},
+"npc_villager_d|Mist on the fields again. It'll burn off by ten.": {
+"file": "b3fe2f0002c6.ogg",
+"dur": 4.075
+},
+"npc_villager_a|Bells at nine, mind. Vicar's new rope.": {
+"file": "5562d1873608.ogg",
+"dur": 3.8
+},
+"npc_villager_c|Bells at nine, mind. Vicar's new rope.": {
+"file": "286b898691d7.ogg",
+"dur": 3.425
+},
+"npc_villager_b|Bells at nine, mind. Vicar's new rope.": {
+"file": "8245753d9181.ogg",
+"dur": 3.275
+},
+"npc_villager_d|Bells at nine, mind. Vicar's new rope.": {
+"file": "c7c81e25cf58.ogg",
+"dur": 3.5
+},
+"npc_villager_a|Heaven help us all.": {
+"file": "7f06bf34d405.ogg",
+"dur": 2.225
+},
+"npc_villager_c|Heaven help us all.": {
+"file": "9d09529b2538.ogg",
+"dur": 2.175
+},
+"npc_villager_b|Heaven help us all.": {
+"file": "9c48e6548b64.ogg",
+"dur": 2.05
+},
+"npc_villager_d|Heaven help us all.": {
+"file": "d01eb37000be.ogg",
+"dur": 2.2
+},
+"npc_villager_a|Have you met the two at the cottage?": {
+"file": "0a8be94445c5.ogg",
+"dur": 2.9
+},
+"npc_villager_c|Have you met the two at the cottage?": {
+"file": "699027c84295.ogg",
+"dur": 2.65
+},
+"npc_villager_b|Have you met the two at the cottage?": {
+"file": "a0098d0e3c17.ogg",
+"dur": 2.6
+},
+"npc_villager_d|Have you met the two at the cottage?": {
+"file": "0f401ded9949.ogg",
+"dur": 2.775
+},
+"npc_villager_a|Only to wave to. They keep that garden beautiful.": {
+"file": "cd970531b61f.ogg",
+"dur": 4.1
+},
+"npc_villager_c|Only to wave to. They keep that garden beautiful.": {
+"file": "51226ac1e5c0.ogg",
+"dur": 4.025
+},
+"npc_villager_b|Only to wave to. They keep that garden beautiful.": {
+"file": "24e46b80d12c.ogg",
+"dur": 3.975
+},
+"npc_villager_d|Only to wave to. They keep that garden beautiful.": {
+"file": "0c178142b94c.ogg",
+"dur": 4.05
+},
+"npc_villager_a|She does the roses. He does the tea.": {
+"file": "1eda08ea4a5a.ogg",
+"dur": 3.325
+},
+"npc_villager_c|She does the roses. He does the tea.": {
+"file": "9cb41400b6e2.ogg",
+"dur": 3.1
+},
+"npc_villager_b|She does the roses. He does the tea.": {
+"file": "ca93fd56ae58.ogg",
+"dur": 2.8
+},
+"npc_villager_d|She does the roses. He does the tea.": {
+"file": "5ef2d1e33b3f.ogg",
+"dur": 3.05
+},
+"npc_villager_a|Sounds about right.": {
+"file": "819ba57444ac.ogg",
+"dur": 2.125
+},
+"npc_villager_c|Sounds about right.": {
+"file": "48234ae1418b.ogg",
+"dur": 1.85
+},
+"npc_villager_b|Sounds about right.": {
+"file": "eded74a9ea20.ogg",
+"dur": 2.05
+},
+"npc_villager_d|Sounds about right.": {
+"file": "34377c1b81de.ogg",
+"dur": 2.125
+},
+"npc_villager_a|That gate wants oiling.": {
+"file": "f4a5c6003c02.ogg",
+"dur": 2.5
+},
+"npc_villager_c|That gate wants oiling.": {
+"file": "d4610127952b.ogg",
+"dur": 2.4
+},
+"npc_villager_b|That gate wants oiling.": {
+"file": "e04c7e771287.ogg",
+"dur": 2.275
+},
+"npc_villager_d|That gate wants oiling.": {
+"file": "4f61bfc2c620.ogg",
+"dur": 2.375
+},
+"npc_villager_a|It's been squeaking since spring.": {
+"file": "8966c3c1d7d7.ogg",
+"dur": 2.825
+},
+"npc_villager_c|It's been squeaking since spring.": {
+"file": "56f68718b5dc.ogg",
+"dur": 2.725
+},
+"npc_villager_b|It's been squeaking since spring.": {
+"file": "1338368207fb.ogg",
+"dur": 2.5
+},
+"npc_villager_d|It's been squeaking since spring.": {
+"file": "dd70d6426335.ogg",
+"dur": 2.625
+},
+"npc_villager_a|I'll bring the can round Sunday.": {
+"file": "3f96555a6430.ogg",
+"dur": 3.275
+},
+"npc_villager_c|I'll bring the can round Sunday.": {
+"file": "4159c79e7cca.ogg",
+"dur": 2.95
+},
+"npc_villager_b|I'll bring the can round Sunday.": {
+"file": "a1b75d4a9e71.ogg",
+"dur": 2.7
+},
+"npc_villager_d|I'll bring the can round Sunday.": {
+"file": "69afadf09217.ogg",
+"dur": 2.875
+},
+"npc_villager_a|You said that last Sunday.": {
+"file": "09ddee09fea3.ogg",
+"dur": 2.7
+},
+"npc_villager_c|You said that last Sunday.": {
+"file": "e48630bede63.ogg",
+"dur": 2.7
+},
+"npc_villager_b|You said that last Sunday.": {
+"file": "5007756aac8d.ogg",
+"dur": 2.425
+},
+"npc_villager_d|You said that last Sunday.": {
+"file": "312e5e397d14.ogg",
+"dur": 2.6
+},
+"npc_villager_a|Tea at mine after church?": {
+"file": "8a9ddda8ea99.ogg",
+"dur": 2.85
+},
+"npc_villager_c|Tea at mine after church?": {
+"file": "4c4a27f03bc5.ogg",
+"dur": 2.6
+},
+"npc_villager_b|Tea at mine after church?": {
+"file": "0ef2a4feb3b4.ogg",
+"dur": 2.475
+},
+"npc_villager_d|Tea at mine after church?": {
+"file": "fc5057da538d.ogg",
+"dur": 2.675
+},
+"npc_villager_a|Only if it's the good biscuits.": {
+"file": "ab1f70c7d885.ogg",
+"dur": 2.85
+},
+"npc_villager_c|Only if it's the good biscuits.": {
+"file": "c311c5ea4251.ogg",
+"dur": 2.875
+},
+"npc_villager_b|Only if it's the good biscuits.": {
+"file": "2bd2a260bf77.ogg",
+"dur": 2.6
+},
+"npc_villager_d|Only if it's the good biscuits.": {
+"file": "da54397d3166.ogg",
+"dur": 2.75
+},
+"npc_villager_a|It's always the good biscuits.": {
+"file": "5d07edbf6ccf.ogg",
+"dur": 2.875
+},
+"npc_villager_c|It's always the good biscuits.": {
+"file": "46a64a57f5f1.ogg",
+"dur": 2.75
+},
+"npc_villager_b|It's always the good biscuits.": {
+"file": "9f705ff4684b.ogg",
+"dur": 2.55
+},
+"npc_villager_d|It's always the good biscuits.": {
+"file": "74dbcd70c8ca.ogg",
+"dur": 2.75
+},
+"npc_villager_a|Then I'll be there.": {
+"file": "4b0166497b74.ogg",
+"dur": 2.25
+},
+"npc_villager_c|Then I'll be there.": {
+"file": "ffc619f3bd7d.ogg",
+"dur": 1.7
+},
+"npc_villager_b|Then I'll be there.": {
+"file": "c3f44558c55f.ogg",
+"dur": 1.975
+},
+"npc_villager_d|Then I'll be there.": {
+"file": "c17d7741c7b0.ogg",
+"dur": 2.1
+},
+"npc_villager_a|The lavender's out by the wall.": {
+"file": "ffae3bbcb9ba.ogg",
+"dur": 2.925
+},
+"npc_villager_c|The lavender's out by the wall.": {
+"file": "3b79b80064f8.ogg",
+"dur": 2.7
+},
+"npc_villager_b|The lavender's out by the wall.": {
+"file": "de2805ed9f7b.ogg",
+"dur": 2.6
+},
+"npc_villager_d|The lavender's out by the wall.": {
+"file": "213923628152.ogg",
+"dur": 2.775
+},
+"npc_villager_a|Smells like summer already.": {
+"file": "a6d480450e59.ogg",
+"dur": 2.8
+},
+"npc_villager_c|Smells like summer already.": {
+"file": "ae41ea8ade73.ogg",
+"dur": 2.75
+},
+"npc_villager_b|Smells like summer already.": {
+"file": "9b7cee9fe62d.ogg",
+"dur": 2.525
+},
+"npc_villager_d|Smells like summer already.": {
+"file": "baec3dd72c8c.ogg",
+"dur": 2.65
+},
+"npc_villager_a|Bees think so too.": {
+"file": "cb303ea8bd15.ogg",
+"dur": 2.425
+},
+"npc_villager_c|Bees think so too.": {
+"file": "494a7bae1a7b.ogg",
+"dur": 2.375
+},
+"npc_villager_b|Bees think so too.": {
+"file": "46bc3ff4d402.ogg",
+"dur": 2.175
+},
+"npc_villager_d|Bees think so too.": {
+"file": "02f072f3d45e.ogg",
+"dur": 2.3
+},
+"npc_villager_a|Leave them be. They're working.": {
+"file": "576e2d0f67f2.ogg",
+"dur": 2.9
+},
+"npc_villager_c|Leave them be. They're working.": {
+"file": "12b163d5d256.ogg",
+"dur": 2.7
+},
+"npc_villager_b|Leave them be. They're working.": {
+"file": "b65a44b693fe.ogg",
+"dur": 2.45
+},
+"npc_villager_d|Leave them be. They're working.": {
+"file": "524b7d1db1f6.ogg",
+"dur": 2.6
+}
+}

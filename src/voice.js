@@ -12,6 +12,7 @@ export function createVoice(level) {
   const buffers = new Map();
   const playing = new Map();   // who -> { entry, t0, src }
   const ready = fetch('voice/manifest.json').then(r => r.ok ? r.json() : {}).then(m => { manifest = m; }).catch(() => {});
+  let npcMan = {}; fetch('voice/manifest_npc.json').then(r => r.ok ? r.json() : {}).then(m => { npcMan = m; }).catch(() => {});
 
   function audio() {
     if (ctx) return ctx;
@@ -60,6 +61,26 @@ export function createVoice(level) {
         src.onended = () => { if (playing.get(who) === p) playing.delete(who); };
       });
       return e.dur;
+    },
+    // a background person's line (npc_talk.js), heard from where they stand: panned and fading with distance,
+    // pitched (rate) so the few voices sound like many people. Returns its length (0 if not recorded).
+    speakAt(kind, text, pos, rate = 1, gain = 0.55) {
+      const e = npcMan[`${kind}|${text}`]; if (!e || !ctx || ctx.state !== 'running') return 0;
+      load('npc/' + e.file).then(buf => {
+        if (!buf) return;
+        const c = audio(), src = c.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate;
+        const pan = c.createPanner(); pan.panningModel = 'HRTF'; pan.distanceModel = 'inverse'; pan.refDistance = 2.5; pan.rolloffFactor = 1.3;
+        pan.positionX.value = pos.x; pan.positionY.value = pos.y + 1.55; pan.positionZ.value = pos.z;
+        const g = c.createGain(); g.gain.value = gain;
+        src.connect(g); g.connect(pan); pan.connect(bus); src.start();
+      });
+      return e.dur / rate;
+    },
+    // the ears follow the camera
+    listen(camera) {
+      if (!ctx) return; const L = ctx.listener, p = camera.position, f = camera.getWorldDirection(new camera.position.constructor());
+      if (L.positionX) { L.positionX.value = p.x; L.positionY.value = p.y; L.positionZ.value = p.z; L.forwardX.value = f.x; L.forwardY.value = f.y; L.forwardZ.value = f.z; L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0; }
+      else { L.setPosition(p.x, p.y, p.z); L.setOrientation(f.x, f.y, f.z, 0, 1, 0); }
     },
     stop(who) { const p = playing.get(who); if (p?.src) try { p.src.stop(); } catch { /* ended */ } playing.delete(who); },
     // { vis: [[t, v], ...], t, dur } while this character's line is playing, else null

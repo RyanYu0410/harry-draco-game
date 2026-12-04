@@ -23,6 +23,14 @@
   #loading.gone { opacity:0; pointer-events:none; }
   #objective { position:fixed; top:14px; left:50%; transform:translateX(-50%); max-width:calc(100vw - 32px); text-align:center; background:var(--panel); padding:6px 16px; border-radius:8px; letter-spacing:.03em; opacity:0; transition:opacity .4s; pointer-events:none; }
   #objective.show { opacity:1; }
+  /* a soft diamond over where to go next; pinned to the screen edge (with an arrow) when it's off-screen */
+  #marker { position:fixed; left:0; top:0; width:22px; height:22px; margin:-11px 0 0 -11px; pointer-events:none; opacity:0; transition:opacity .4s; z-index:5; }
+  #marker.show { opacity:.9; }
+  #marker i { position:absolute; inset:3px; border:2px solid #fff6dc; background:rgba(255,196,110,.45); transform:rotate(45deg); border-radius:3px; box-shadow:0 0 0 1.5px rgba(20,12,6,.75), 0 0 12px 2px rgba(255,190,100,.85); animation:mk 1.6s ease-in-out infinite; }
+  #marker.edge i { background:rgba(255,196,110,.8); }
+  #marker em { position:absolute; left:50%; top:24px; transform:translateX(-50%); font-style:normal; font-size:11px; color:#f3e6c4; text-shadow:0 1px 3px #000; white-space:nowrap; letter-spacing:.06em; }
+  @keyframes mk { 0%,100% { transform:rotate(45deg) scale(1); } 50% { transform:rotate(45deg) scale(.82); } }
+  body.cine #marker { opacity:0 !important; }
   #objective b { display:inline-block; padding:0 6px; border:1px solid var(--muted); border-radius:4px; font-family:system-ui,sans-serif; font-size:12px; }
   #hearts { position:fixed; top:40px; left:16px; font-size:22px; letter-spacing:2px; pointer-events:none; }
   #hearts span { color:#3a2a2a; text-shadow:0 1px 4px #000; } #hearts span.on { color:#e0465f; text-shadow:0 0 8px rgba(255,80,110,.7); }
@@ -60,6 +68,7 @@
 <div id="score"></div>
 <div id="hearts"></div>
 <div id="objective"></div>
+<div id="marker"><i></i><em></em></div>
 <div id="boss"><div id="bossname">THE SHADOW WYRM</div><div id="bossbar"><div id="bossfill"></div></div></div>
 <div id="card"></div>
 <div id="lbTop" class="lb"></div><div id="lbBot" class="lb"></div>

@@ -13,11 +13,14 @@ import { createProps } from './props.js';
 // versions below stay as the code that lays the village out (plots, chimney smoke, walls, headstones), not as geometry.
 // HOUSE: per model, its yaw (so its front faces local +Z) and its height and chimney tops as fractions of its width.
 const HOUSE = {
-  village_house_a: { yaw: 0, h: 1.10, chim: [[-0.42, 1.0], [0.42, 1.0]] },   // brick, two storeys, a chimney each gable
-  village_house_b: { yaw: 0, h: 0.86, chim: [[-0.36, 1.0]] },                // stone cottage, one big chimney
-  village_house_c: { yaw: 0, h: 1.27, chim: [[0.3, 1.0]] },                  // timber-framed, one brick chimney
+  // door: [x across, z out to the front face, width, height] as fractions of the width (the front door, for the
+  // village door scenes: a leaf that swings open over the model's own door)
+  village_house_a: { yaw: 0, h: 1.10, chim: [[-0.42, 1.0], [0.42, 1.0]], door: [0, 0.345, 0.11, 0.24] },   // brick, two storeys
+  village_house_b: { yaw: 0, h: 0.86, chim: [[-0.36, 1.0]], door: [0.03, 0.355, 0.1, 0.25] },             // stone cottage
+  village_house_c: { yaw: 0, h: 1.27, chim: [[0.3, 1.0]], door: [0.08, 0.36, 0.1, 0.23] },                 // timber-framed
 };
 const CHURCH_MODEL = { yaw: Math.PI / 2, len: 30 };   // the model's long axis is its z
+const LOD_CENTRE = { x: 6, z: 0 }, LOD_NEAR = 55;   // the level's centre (the cottage garden) and the detail radius
 
 function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 function canvasTex(w, h, draw, { srgb = true } = {}) {
@@ -238,7 +241,7 @@ export function buildTown(group, { keepClear = () => false, seed = 21 } = {}) {
     }
     return false;
   };
-  const trees = [];
+  const trees = [], doors = [];   // doors: every house's front door { pos, rot, w, h, out }
   const buildHouse = (x, z, rot, W, D, opts = {}) => {
     const fp = { x, z, hw: W / 2 + 0.4, hd: D / 2 + 0.4, rot };
     if (blocked(fp)) return false;
@@ -248,8 +251,12 @@ export function buildTown(group, { keepClear = () => false, seed = 21 } = {}) {
     const M = T(x, 0, z, rot);
     void storeys;
     const name = wall === 'brick' ? 'village_house_a' : wall === 'stone' ? 'village_house_b' : 'village_house_c', H = HOUSE[name];
-    props.place(name, new THREE.Vector3(x, 0, z), { rotY: rot + H.yaw, fit: { w: W } });   // uniform: the model keeps its proportions
+    // near the garden the detailed model, further off the light one (village_house_*_lo.glb, ~3k faces)
+    const lod = Math.hypot(x - LOD_CENTRE.x, z - LOD_CENTRE.z) > LOD_NEAR ? '_lo' : '';
+    props.place(name + lod, new THREE.Vector3(x, 0, z), { rotY: rot + H.yaw, fit: { w: W } });   // uniform: the model keeps its proportions
     for (const [cx, cy] of H.chim) if (r() < 0.6) smokeSpots.push(new THREE.Vector3(cx * W, cy * H.h * W + 0.3, 0).applyMatrix4(M));
+    const [ddx, ddz, dw, dh] = H.door;
+    doors.push({ pos: new THREE.Vector3(ddx * W, 0, ddz * W).applyMatrix4(M), rot, w: dw * W, h: dh * W, out: new THREE.Vector3(Math.sin(rot), 0, Math.cos(rot)) });
     // front-garden wall along the street
     const fw = W + 1.2;
     add('stone', boxGeo(fw, 0.8, 0.4), at(M, 0, 0.4, D / 2 + 1.9), STONE[Math.floor(r() * STONE.length)]);
@@ -260,7 +267,7 @@ export function buildTown(group, { keepClear = () => false, seed = 21 } = {}) {
 
   // church first (it has the best spot), then houses along every lane, then round the green
   const cM = T(CHURCH.x, 0, CHURCH.z, CHURCH.rot); const ch = church(cM, { body: false });
-  props.place('village_church', new THREE.Vector3(CHURCH.x - 0.5, 0, CHURCH.z), { rotY: CHURCH.rot + CHURCH_MODEL.yaw, fit: { d: CHURCH_MODEL.len } });
+  props.place('village_church' + (Math.hypot(CHURCH.x - LOD_CENTRE.x, CHURCH.z - LOD_CENTRE.z) > LOD_NEAR + 20 ? '_lo' : ''), new THREE.Vector3(CHURCH.x - 0.5, 0, CHURCH.z), { rotY: CHURCH.rot + CHURCH_MODEL.yaw, fit: { d: CHURCH_MODEL.len } });
   placed.push({ x: CHURCH.x + 2, z: CHURCH.z, hw: 16, hd: 6, rot: CHURCH.rot }, { x: CHURCH.x, z: CHURCH.z - 9, hw: 11, hd: 5, rot: CHURCH.rot });
   void ch;
   for (const st of streets) {
@@ -342,5 +349,5 @@ export function buildTown(group, { keepClear = () => false, seed = 21 } = {}) {
     return 1 - THREE.MathUtils.smoothstep(d, 0, 12);
   };
   console.info(`[town] ${placed.length} buildings, ${smokeSpots.length} smoking chimneys, ${trees.length} trees`);
-  return { mask, trees, update(t) { smokeMat.uniforms.uTime.value = t; } };
+  return { mask, trees, doors, update(t) { smokeMat.uniforms.uTime.value = t; } };
 }

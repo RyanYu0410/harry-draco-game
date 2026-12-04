@@ -10,7 +10,7 @@ export function createSchoolStory(g) {
     if (talked) return; talked = true; ch = 'talk'; S.locked = true;
     if (wandsOut) { wandsOut = false; g.setWands(false); }   // away for the conversation (they were out if you cast while roaming)
     g.hc && (g.hc.t = -1);
-    ui.objective(''); ui.prompt('');
+    ui.objective(''); ui.prompt(''); ui.mark(null);
     dracoAI.mode = 'goto';
     dracoAI.goal.copy(harry.root.position).add(draco.root.position.clone().sub(harry.root.position).setY(0).setLength(1.3));
     g.cinema.play([
@@ -41,7 +41,7 @@ export function createSchoolStory(g) {
         { secs: 3.2, shot: 'crane', on: 'Harry', action: () => g.fadeTo(0, 2.5) },
       ]).then(() => {
         ch = 'roam'; S.locked = false;
-        ui.objective('Find Draco by the fountain &nbsp;·&nbsp; <b>W A S D</b> walk &nbsp;·&nbsp; <b>F</b> cast');
+        ui.objective('Find Draco'); ui.mark(() => draco.root.position.clone().setY(2.05));
       });
     },
     // free casting while you roam the cloister (the wands come out with the first spell): the students can be hit
@@ -53,7 +53,7 @@ export function createSchoolStory(g) {
     update() {
       if (ch !== 'roam') return;
       const d = dist();
-      ui.prompt(d < 3 ? '<b>E</b> talk to Draco' : '');
+      ui.prompt(d < 3 ? '<b>E</b> Talk' : '');
       if (d < 1.9) talk();
     },
   });
@@ -75,6 +75,69 @@ export function createCottageStory(g) {
   const near = (a, b, d) => a.distanceTo(b) < d;
   const hp = () => harry.root.position, dp = () => draco.root.position;
 
+  // ---- the house is lived in: things to do between the jobs. Walk up to one and press E; Harry does it with its
+  // own motion (motion/clips_v6.csv), and if Draco is near they talk about it. When Harry stands about, Draco wanders
+  // off to one of them herself.
+  const V3 = (x, z) => new THREE.Vector3(x, 0, z);
+  const armFront = new THREE.Vector3(-0.67, 0, -0.74);   // the armchair faces the hearth
+  const SPOTS = [
+    { id: 'books', at: V3(-3.5, 1.6), face: -Math.PI / 2, label: 'Browse', clip: 'browse_shelf', from: 0.2, to: 4.8,
+      solo: [['Harry', 'Half of these are hers. The other half are also hers.', 3.2]],
+      both: [['Draco', 'That\'s my book. Don\'t lose my page.', 2.6], ['Harry', 'You\'ve read it four times.', 2.4], ['Draco', 'And I\'ll read it five.', 2.2]] },
+    { id: 'window', at: V3(1.9, 3.3), face: 0, label: 'Look out', clip: 'look_window', from: 0.5, to: 6.5,
+      solo: [['Harry', 'Mist\'s lifting off the fields.', 2.6]],
+      both: [['Harry', 'Mist\'s lifting off the fields.', 2.4], ['Draco', 'Told you. Sun by ten.', 2.2]] },
+    { id: 'armchair', at: V3(2.4, -2.2).addScaledVector(armFront, 0.42), face: Math.atan2(armFront.x, armFront.z), label: 'Sit', sit: true,
+      solo: [['Harry', 'Five minutes.', 1.8]],
+      both: [['Harry', 'Five minutes.', 1.8], ['Draco', 'You said that yesterday. And the day before.', 2.8]] },
+  ];
+  let doing = null, idleT = 0, dracoAmbient = null, pushed = false;
+  function spotNear() { return SPOTS.find(sp => near(hp(), sp.at, 1.3)) ?? null; }
+  function useSpot(sp) {
+    doing = { sp, t: 0 }; S.locked = true;
+    harry.root.position.lerp(sp.at, 0.6); harry.root.rotation.y = sp.face;
+    if (sp.sit) harry.gesture(['sit_down_a', 'sit_talk_a'], { from: 0.2, hold: true });
+    else harry.gesture(sp.clip, { from: sp.from, to: sp.to });
+    lines(near(hp(), dp(), 5) ? sp.both : sp.solo);
+  }
+  function updateSpots(dt, free) {
+    if (doing) {
+      doing.t += dt;
+      const sp = doing.sp, len = sp.sit ? Infinity : sp.to - sp.from;
+      // sitting lasts until you move; the rest end with their motion
+      const moving = ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some(k => g.keyDown?.(k));
+      if (doing.t > len || (sp.sit && doing.t > 1.2 && moving)) { if (sp.sit) harry.release(); doing = null; S.locked = false; }
+      return '';
+    }
+    if (!free) return '';
+    const sp = spotNear();
+    // Draco's own little things when Harry's been standing about a while (and she isn't busy with the story)
+    idleT = harry.speed < 0.05 ? idleT + dt : 0;
+    if (!dracoAmbient && idleT > 7 && dracoAI.mode === 'follow' && Math.random() < dt * 0.3) {
+      const opts = SPOTS.filter(x => !x.sit && !near(hp(), x.at, 2));
+      const pick = opts[Math.floor(Math.random() * opts.length)];
+      if (pick) { dracoAmbient = { sp: pick, t: 0, stage: 'go' }; dracoAI.mode = 'goto'; dracoAI.goal.copy(pick.at); }
+    }
+    if (dracoAmbient) {
+      const a = dracoAmbient; a.t += dt;
+      if (a.stage === 'go' && (near(dp(), a.sp.at, 0.5) || (dracoAI.arrived && a.t > 1)) ) { a.stage = 'do'; a.t = 0; dracoAI.mode = 'hold'; draco.root.rotation.y = a.sp.face; draco.gesture(a.sp.clip, { from: a.sp.from, to: a.sp.to }); }
+      else if (a.stage === 'do' && a.t > a.sp.to - a.sp.from) { dracoAmbient = null; dracoAI.mode = 'follow'; }
+      else if (a.stage === 'go' && a.t > 15) { dracoAmbient = null; dracoAI.mode = 'follow'; }
+      if (harry.speed > 0.5 && a.stage === 'go') { dracoAmbient = null; dracoAI.mode = 'follow'; }
+    }
+    return sp ? `<b>E</b> ${sp.label}` : '';
+  }
+  // the door: whoever walks up to it puts a hand out to push it as it swings
+  function updateDoor() {
+    const dm = lib.door?.mid; if (!dm) return;
+    const d = Math.hypot(hp().x - dm.x, hp().z - dm.z);
+    if (d < 1.9 && d > 0.9 && harry.speed > 0.4 && !harry.busy && !pushed) {
+      const to = dm.clone().sub(hp()).setY(0).normalize(), f = new THREE.Vector3(Math.sin(harry.root.rotation.y), 0, Math.cos(harry.root.rotation.y));
+      if (to.dot(f) > 0.6) { pushed = true; harry.gesture('door_push', { from: 0.7, to: 1.9, rate: 1.25 }); }
+    }
+    if (d > 3) pushed = false;
+  }
+
   // ---- things held in the hands: follow the hand bone, kept upright, turned with the body (tilted when pouring)
   const held = [];   // { ch, obj, side, pour }
   // A held thing sits in the closed hand (character.gripFrame): a mug by its handle at the side of the fist, the
@@ -93,8 +156,24 @@ export function createCottageStory(g) {
       if (far) obj.rotation.y = -Math.atan2(far.x - cx, far.z - cz);
       obj.position.set(0, 0, 0); obj = wrap; obj.updateMatrixWorld(true);
     }
+    let handle = 0;
+    if (name === 'cottage_mug') {
+      // find the handle (the vertices farthest from the cup's vertical axis, around mid height) and turn the mug in a
+      // wrapper so the handle points back toward the body (local -Z) with the cup out in front of the fist, and
+      // the handle grip at the wrapper's origin
+      const b0 = new THREE.Box3().setFromObject(obj), cx = (b0.min.x + b0.max.x) / 2, cz = (b0.min.z + b0.max.z) / 2, h0 = b0.max.y - b0.min.y;
+      let far = null, fd = 0; const v = new THREE.Vector3();
+      obj.traverse(o => { if (!o.isMesh) return; const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i += 3) { v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); if (v.y < b0.min.y + h0 * 0.25 || v.y > b0.max.y - h0 * 0.2) continue; const d = Math.hypot(v.x - cx, v.z - cz); if (d > fd) { fd = d; far = v.clone(); } } });
+      const inner = new THREE.Group(); inner.add(obj);
+      const want = Math.PI / 2;   // handle along -Z: back toward the body, the cup out in front of the fist
+      if (far) inner.rotation.y = want - Math.atan2(-(far.z - cz), far.x - cx);
+      inner.updateMatrixWorld(true);
+      const hw = far ? far.clone().applyMatrix4(new THREE.Matrix4().makeRotationY(inner.rotation.y)) : new THREE.Vector3();
+      const wrap = new THREE.Group(); wrap.add(inner); inner.position.set(-hw.x, 0, -hw.z);   // handle grip at the wrapper origin
+      obj = wrap; obj.updateMatrixWorld(true); handle = fd;
+    }
     const box = new THREE.Box3().setFromObject(obj);
-    g.scene.add(obj); const it = { ch, obj, side, pour: 0, name, box, can: name === 'watering_can' }; held.push(it);
+    g.scene.add(obj); const it = { ch, obj, side, pour: 0, name, box, can: name === 'watering_can', handle }; held.push(it);
     const mode = it.can ? 'hang' : 'carry';
     if (ch.armMode(side) !== 'reach') ch.arm(side, mode);   // (a reach in progress goes on to carry by itself)
     return it;
@@ -113,8 +192,8 @@ export function createCottageStory(g) {
         const off = new THREE.Vector3(0, -(it.box.max.y - it.box.min.y) * 0.9, 0).applyEuler(tmpE);
         it.obj.position.copy(c).add(off);
       } else {
-        // a mug: its handle in the fist, the body just in front of the fingers, upright
-        it.obj.position.copy(c).addScaledVector(fwd, 0.03).add(new THREE.Vector3(0, -0.05, 0));
+        // a mug: its handle in the fist (the wrapper's origin), the cup out in front, upright
+        it.obj.position.copy(c).add(new THREE.Vector3(0, -0.05, 0));
       }
     }
   }
@@ -134,18 +213,18 @@ export function createCottageStory(g) {
     wake() {
       dracoAI.mode = 'hold'; g.setWands(false); g.fade(1);
       draco.root.position.copy(dracoBeds()[1].pos).add(new THREE.Vector3(0.9, 0, 0.6));
-      ui.objective('Take the tea from the table &nbsp;<b>E</b>');
+      ui.objective('Make the tea'); ui.mark(() => (lib.mugs[0]?.position ?? lib.sillPos).clone().setY(1.15));
       hold(draco, 'watering_can', 0.42).then(it => { dCan = it; });
       setTimeout(() => lines([['Draco', '(from the garden) Harry? Tea\'s on the table. Bring it out, would you? It\'s gorgeous out here.', 4.6]]), 3000);
     },
     out() {
-      ui.objective('Take the tea out to Draco');
+      ui.objective('Tea for Draco'); ui.mark(() => draco.root.position.clone().setY(2.0));
       lines([['Harry', 'Coming!', 1.6]]);
     },
     talk() {
       ui.objective(''); S.locked = true; dracoAI.mode = 'hold';
       g.cinema.play([
-        { who: 'Draco', text: 'Oh, you\'re a lifesaver.', face: 'smile', secs: 2.2, shot: 'two', action: () => { drop(mugD); drop(dCan); dCan = null; hold(draco, 'cottage_mug', 0.11, 'Left').then(it => mugD = it); } },   // (she sets the can down to take the tea)
+        { who: 'Draco', text: 'Oh, you\'re a lifesaver.', face: 'smile', secs: 2.2, shot: 'two', action: () => { drop(mugD); drop(dCan); dCan = null; hold(draco, 'cottage_mug', 0.11, 'Left').then(it => mugD = it); setTimeout(() => draco.gesture('drink_tea', { from: 0.4, to: 4.4 }), 1400); } },   // (she sets the can down to take the tea)
         { who: 'Harry', text: 'You\'ve been up since six, haven\'t you?', face: 'smile', secs: 2.8, shot: 'ots' },
         { who: 'Draco', text: 'Half five. The roses don\'t water themselves.', face: 'smirk', react: 'smile', secs: 3.2, gesture: 'talk_hands' },
         { who: 'Harry', text: 'They might. If you asked them nicely.', face: 'smirk', secs: 2.8, shot: 'close' },
@@ -155,14 +234,14 @@ export function createCottageStory(g) {
       ]).then(() => { S.locked = false; go('water'); });
     },
     water() {
-      ui.objective('Take the watering can by the door &nbsp;<b>E</b>');
+      ui.objective('Get the watering can'); ui.mark(lib.canSpot.clone().setY(0.8));
       // the mugs go on the bench for later
       drop(mugH); drop(mugD); mugH = mugD = null;
       if (!dCan) hold(draco, 'watering_can', 0.42).then(it => { dCan = it; });   // she picks her can back up
       dracoTask = { i: 0, t: 0 };
     },
     bench() {
-      ui.objective('Sit with Draco on the bench &nbsp;<b>E</b>');
+      ui.objective('Sit with Draco'); ui.mark(lib.bench.pos.clone().setY(1.2));
       drop(hCan); drop(dCan); hCan = dCan = null;
       lines([['Draco', 'That\'s the lot. Come and sit, before your tea\'s stone cold.', 3.4]]);
       const seat = lib.bench.pos.clone().add(new THREE.Vector3(0.38, 0, -0.18));
@@ -230,7 +309,7 @@ export function createCottageStory(g) {
       if (ch === 'water' && !hCan && near(hp(), lib.canSpot, 1.6)) {
         if (lib.canProp) lib.canProp.visible = false;
         hold(harry, 'watering_can', 0.42).then(it => { hCan = it; });
-        ui.objective('Water the three beds by the wall &nbsp;<b>E</b> &nbsp;0 / 3'); return;
+        ui.objective('Water the flowers &nbsp;0 / 3'); ui.mark(() => nextHarryBed()?.pos.clone().setY(1.0) ?? null); return;
       }
       const bed = nextHarryBed();
       if (ch === 'water' && hCan && !watering && bed && near(hp(), bed.pos, 1.5)) {
@@ -238,7 +317,9 @@ export function createCottageStory(g) {
         harry.arm('Right', 'pour'); S.locked = true;   // arm out over the bed, can tipped about its handle (no clip)
         watering = { bed, t: 0 }; return;
       }
-      if (ch === 'bench' && near(hp(), lib.bench.pos, 1.8)) go('final');
+      if (ch === 'bench' && near(hp(), lib.bench.pos, 1.8)) { go('final'); return; }
+      const sp = !S.locked && !doing ? spotNear() : null;
+      if (sp) useSpot(sp);
     },
     scoreText() { return ''; },
     update(dt) {
@@ -246,10 +327,13 @@ export function createCottageStory(g) {
       if (ch === 'wake') g.fade(Math.max(0, 1 - t / 2.5));
       // prompts
       let p = '';
-      if (ch === 'wake') p = near(hp(), lib.sillPos, 1.5) && !looked ? '<b>E</b> look' : near(hp(), lib.mugs[0]?.position ?? lib.sillPos, 1.6) ? '<b>E</b> take the tea' : '';
-      if (ch === 'water' && !hCan && near(hp(), lib.canSpot, 1.6)) p = '<b>E</b> take the watering can';
-      if (ch === 'water' && hCan && !watering && nextHarryBed() && near(hp(), nextHarryBed().pos, 1.5)) p = '<b>E</b> water';
-      if (ch === 'bench' && near(hp(), lib.bench.pos, 1.8)) p = '<b>E</b> sit down';
+      if (ch === 'wake') p = near(hp(), lib.sillPos, 1.5) && !looked ? '<b>E</b> Look' : near(hp(), lib.mugs[0]?.position ?? lib.sillPos, 1.6) ? '<b>E</b> Take' : '';
+      if (ch === 'water' && !hCan && near(hp(), lib.canSpot, 1.6)) p = '<b>E</b> Take';
+      if (ch === 'water' && hCan && !watering && nextHarryBed() && near(hp(), nextHarryBed().pos, 1.5)) p = '<b>E</b> Water';
+      if (ch === 'bench' && near(hp(), lib.bench.pos, 1.8)) p = '<b>E</b> Sit';
+      const sp = updateSpots(dt, !S.locked && !g.cinema.active && !watering && !queue.length);
+      if (!p) p = sp;
+      updateDoor();
       ui.prompt(p);
       if (ch === 'out' && near(hp(), dp(), 2.4)) go('talk');
       // Harry watering
@@ -260,7 +344,7 @@ export function createCottageStory(g) {
         if (watering.t > 3.8) {
           watering = null; S.locked = false; if (hCan) harry.arm('Right', 'hang');
           const n = harryBeds().filter(b => b.watered).length;
-          ui.objective(`Water the three beds by the wall &nbsp;<b>E</b> &nbsp;${n} / 3`);
+          ui.objective(`Water the flowers &nbsp;${n} / 3`);
           const q = { 1: [['Draco', 'The soil, not the leaves.', 2.2]], 2: [['Harry', 'Since when do you know about soil?', 2.4], ['Draco', 'Since you drowned the tomatoes.', 2.4, 'laugh']], 3: [['Harry', 'That\'s mine done.', 1.8]] }[n];
           if (q) lines(q);
         }
@@ -337,11 +421,11 @@ export function createStory(g) {
     },
     practice() {
       dracoAI.mode = 'follow'; practiceHits = 0;
-      ui.objective('Strike 3 floating wisps with a flick &nbsp;<b>F</b> &nbsp;(aim with the dot)');
+      ui.objective('Hit the wisps &nbsp;<b>F</b>'); ui.mark(() => { const h = harry.root.position; const ws = magic.wisps.filter(w => w.alive && !w.needs); ws.sort((a, b) => a.g.position.distanceTo(h) - b.g.position.distanceTo(h)); return ws[0]?.g.position ?? null; });
     },
     strong() {
       bigRing = magic.addWisp(0, 2.7, -1.2, { size: 2.4, color: 0x7ab8ff, respawn: 0, needs: 'strong' });
-      ui.objective('Shatter the great ring with a strong spell &nbsp;<b>Shift + F</b>');
+      ui.objective('Break the ring &nbsp;<b>Shift</b>+<b>F</b>'); ui.mark(() => bigRing?.alive ? bigRing.g.position : null);
       lines([['Draco', 'Not bad. Now do it properly. Put your shoulder into it.', 3.6, 'talk_hands']]);
     },
     praise() {
@@ -362,11 +446,11 @@ export function createStory(g) {
     fight() {
       S.inFight = true; dracoAI.mode = 'fight'; dracoAI.castCool = 3;
       ui.bossBar(true, 1, 'THE SHADOW WYRM');
-      ui.objective('Strike its heart when it glows open &nbsp;&middot;&nbsp; <b>F</b> / <b>Shift F</b> cast &nbsp;&middot;&nbsp; <b>Space</b> dodge');
+      ui.objective('Hit the glowing heart'); ui.mark(() => wyrm.S.heartOpen > 0.5 ? [...magic.targets][0].pos() : null);
       lines([['Draco', 'Stay with me! When its chest glows, hit it!', 3.0]]);
     },
     finale() {
-      ui.objective('Press <b>Q</b> &nbsp;&mdash;cast together with Draco');
+      ui.objective('Together! &nbsp;<b>Q</b>'); ui.mark(() => [...magic.targets][0].pos());
       lines([['Draco', 'It\'s weakening! Together, on my mark!', 3.0]]);
     },
     dawn() {
@@ -440,7 +524,7 @@ export function createStory(g) {
       ui.objective('');
       ui.say('Draco', 'Now!', 1.6);
       // safety net: if the wyrm somehow survives (the spell cut short by a knock-down), Q works again
-      setTimeout(() => { if (ch === 'finale' && wyrm.S.state === 'weakened') { united = false; ui.objective('Press <b>Q</b> &nbsp;&mdash;cast together with Draco'); } }, 4500);
+      setTimeout(() => { if (ch === 'finale' && wyrm.S.state === 'weakened') { united = false; ui.objective('Together! &nbsp;<b>Q</b>'); } }, 4500);
     },
     onKnocked() { ui.say('Draco', 'Potter, get up! I\'m not doing this alone!', 2.6); },
     onRecovered() { g.heal(); },
@@ -448,7 +532,7 @@ export function createStory(g) {
     update(dt) {
       t += dt;
       stepQueue(dt);
-      ui.prompt(ch === 'finale' && !united ? '<b>Q</b> cast together' : '');
+      ui.prompt('');
       if (ch === 'rumble') {
         if (Math.random() < dt * 6) magic.addShake(0.05 + 0.1 * Math.min(1, t / 2.5));
         if (t > 2.6 && !S._emerged) { S._emerged = true; wyrm.emerge(); magic.addShake(0.35); }

@@ -25,6 +25,7 @@ import { setupSkin } from './skin.js';
 import { createCameraRig } from './camera.js';
 import { createCrowd } from './crowd.js';
 import { createNav, createFollower } from './nav.js';
+import { TALK, VOICE as NPC_VOICE } from './npc_talk.js';
 
 const Q = new URLSearchParams(location.search);
 // school (opening talk) -> library (lesson + wyrm) -> cottage (epilogue). ?chapter= jumps inside the library.
@@ -181,7 +182,7 @@ function turnToward(obj, dir, dt, rate = 10) {
 
 // ------------------------------------------------------------------ UI
 const $ = id => document.getElementById(id);
-let lineTimer = 0, uiSpeaker = null;
+let lineTimer = 0, uiSpeaker = null, markTarget = null;
 const voice = createVoice(LEVEL);
 const voiced = { Harry: false, Draco: false };   // was this character's latest line a recording?
 const ui = {
@@ -192,7 +193,9 @@ const ui = {
     lineTimer = Math.max(secs, dur + 0.45);
     return lineTimer;
   },
-  objective(text) { $('objective').innerHTML = text || ''; $('objective').classList.toggle('show', !!text); },
+  objective(text) { $('objective').innerHTML = text || ''; $('objective').classList.toggle('show', !!text); if (!text) markTarget = null; },
+  // where to go: a Vector3, a function returning one (a moving target), or null. Shown as a diamond in the world.
+  mark(target) { markTarget = target; },
   bossBar(show, frac = 1, label = '') { $('boss').classList.toggle('show', show); $('bossfill').style.width = `${Math.max(0, frac) * 100}%`; if (label) $('bossname').textContent = label; },
   hearts(n, max) { $('hearts').innerHTML = Array.from({ length: max }, (_, i) => `<span class="${i < n ? 'on' : ''}">&#9829;</span>`).join(''); },
   card(html) { $('card').innerHTML = html; $('card').classList.toggle('show', !!html); },
@@ -200,7 +203,7 @@ const ui = {
 };
 // the school and the cottage have no spellwork: show only the controls that do something there
 if (LEVEL !== 'library') $('help').innerHTML = '<b>W A S D</b> walk · <b>Shift</b> run · <b>drag</b> look · <b>wheel</b> zoom · <b>E</b> talk / use';
-setTimeout(() => $('help').style.opacity = 0.35, 12000);
+setTimeout(() => $('help').style.opacity = 0, 10000);   // the controls show once, then get out of the way
 
 // ------------------------------------------------------------------ characters
 // the epilogue uses the grown-up outfits when they exist (art/characters/<name>_adult.glb)
@@ -260,6 +263,14 @@ const CAST = {
     { clip: 'cast_strong_v4_b', from: 1.0, to: 3.15, release: 1.6 },
     { clip: 'cast_strong_v4_c', from: 1.15, to: 3.1, release: 1.82 },
   ],
+  // the battle set (motion/clips_v6.csv): short, sharp casts from the ready stance, used while fighting
+  flick_battle: [
+    { clip: 'battle_cast_quick_a', from: 0.45, to: 1.95, release: 1.13 },   // (measured: full reach 0.75 m at 1.13 s)
+    { clip: 'battle_cast_quick_a', from: 0.6, to: 1.75, release: 1.13, rate: 1.2 },
+  ],
+  strong_battle: [
+    { clip: 'battle_cast_lunge', from: 0.15, to: 2.2, release: 0.93 },   // (full reach 0.72 m at 0.93 s)
+  ],
 };
 function makeCaster(ch, wand) {
   return { ch, wand, t: -1, kind: 'flick', spell: 'flick', at: 0.5, end: 1.3, fired: false, lastY: 0, aim: null, onRelease: null, last: {} };
@@ -267,10 +278,11 @@ function makeCaster(ch, wand) {
 const hc = makeCaster(harry, hWand), dc = makeCaster(draco, dWand);
 function startCast(c, kind, spell, aimFn, onRelease) {
   if (c.t >= 0 || c.knocked) return false;
-  const takes = CAST[kind].filter(k => c.ch.has(k.clip)), pool = takes.length > 1 ? takes.filter(k => k !== c.last[kind]) : takes;
+  const set = story?.inFight && CAST[kind + '_battle']?.some(k => c.ch.has(k.clip)) ? CAST[kind + '_battle'] : CAST[kind];
+  const takes = set.filter(k => c.ch.has(k.clip)), pool = takes.length > 1 ? takes.filter(k => k !== c.last[kind]) : takes;
   const k = pool[Math.floor(Math.random() * pool.length)] ?? CAST[kind][0]; c.last[kind] = k;
-  const g = c.ch.gesture(k.clip, { from: k.from, to: k.to });
-  c.t = 0; c.kind = kind; c.spell = spell; c.fired = false; c.at = k.release - k.from; c.end = g ? g.end : 1.5; c.aim = aimFn; c.onRelease = onRelease;
+  const g = c.ch.gesture(k.clip, { from: k.from, to: k.to, rate: k.rate ?? 1 });
+  c.t = 0; c.kind = kind; c.spell = spell; c.fired = false; c.at = (k.release - k.from) / (k.rate ?? 1); c.end = g ? g.end : 1.5; c.aim = aimFn; c.onRelease = onRelease;
   c.wand.kind = spell;
   return true;
 }
@@ -295,7 +307,7 @@ function cast(kind) {
 
 // ------------------------------------------------------------------ hearts, dodging, knock-downs
 const MAX_HEARTS = 5;
-let hFallV = 0;
+let hFallV = 0, dTurn = null;
 let hearts = MAX_HEARTS, invuln = 0, dodgeT = -1, dodgeDir = new THREE.Vector3(), dodgeCool = 0, hurt = 0, knocked = -1;
 ui.hearts(hearts, MAX_HEARTS);
 if (LEVEL !== 'library') $('hearts').style.display = 'none';
@@ -304,19 +316,23 @@ function dodge() {
   const mv = moveInput();
   dodgeDir.copy(mv.lengthSq() > 0 ? mv.normalize() : new THREE.Vector3(-Math.sin(harry.root.rotation.y), 0, -Math.cos(harry.root.rotation.y)));
   dodgeT = 0; dodgeCool = 0.9; invuln = 0.6; hc.t = -1; hWand.charge = 0;
-  harry.gesture('fx_dodge', { from: 0.1, to: 1.0, rate: 1.4 });
+  // a quick hop to the side it goes (battle set), else the old dodge
+  const ry = harry.root.rotation.y, side = dodgeDir.x * -Math.cos(ry) + dodgeDir.z * Math.sin(ry);
+  const hop = side >= 0 ? 'battle_dodge_r' : 'battle_dodge_l';
+  if (harry.has(hop)) harry.gesture(hop, { from: 0.0, to: 1.35, rate: 1.35 }); else harry.gesture('fx_dodge', { from: 0.1, to: 1.0, rate: 1.4 });
   for (let i = 0; i < 20; i++) magic.P.emit(harry.root.position.clone().add(new THREE.Vector3(0, 0.1, 0)), new THREE.Vector3((Math.random() - 0.5) * 2, 0.4, (Math.random() - 0.5) * 2), new THREE.Color(0x8a7a6a), { life: 0.5, size: 0.06, drag: 3, grav: -0.5 });
 }
 // big boss impacts (slam, heavy hits, death) punch the screen: channel split + radial blur, plus camera shake
 let aberr = 0;
 wyrm.S.onImpact = k => { aberr = Math.max(aberr, k); magic.addShake(0.25 * k); };
 wyrm.S.onHitPlayer = (i, dmg) => {
-  if (i === 1) { if (dc.t < 0) draco.gesture('fx_hit_body', { from: 0.0, to: 1.2, rate: 1.2 }); draco.face?.flinch(); return; }
+  if (i === 1) { if (dc.t < 0) draco.has('battle_hit') ? draco.gesture('battle_hit', { from: 0.0, to: 1.8, rate: 1.3 }) : draco.gesture('fx_hit_body', { from: 0.0, to: 1.2, rate: 1.2 }); draco.face?.flinch(); return; }
   if (invuln > 0 || knocked >= 0) return;
   hearts = Math.max(0, hearts - dmg); ui.hearts(hearts, MAX_HEARTS); hurt = 1; invuln = 0.8; hc.t = -1; hWand.charge = 0;
   harry.face?.flinch();
   magic.addShake(0.15);
   if (hearts <= 0) { knocked = 0; harry.gesture('fx_fall_back', { from: 0.2, to: 3.0 }); story.onKnocked(); }
+  else if (harry.has('battle_hit')) harry.gesture('battle_hit', { from: 0.0, to: 1.8, rate: 1.3 });
   else harry.gesture('fx_hit_body', { from: 0.0, to: 1.1, rate: 1.2 });
 };
 
@@ -331,8 +347,36 @@ function dracoAim() {
 
 // ------------------------------------------------------------------ story
 cinema = createCinema({ camera, chars: { Harry: harry, Draco: draco }, ui, lib });
+// A conversation needs the two of them together. If a scene between Harry and Draco starts with them far apart or
+// on different floors (Harry up on the library gallery, out in the lane, wedged behind furniture), a short fade
+// brings them together at a free spot Draco can reach, facing each other, instead of talking across the room.
+async function gather({ maxGap = 4, d = 1.35 } = {}) {
+  const hp = harry.root.position, dp = draco.root.position;
+  const gap = Math.hypot(hp.x - dp.x, hp.z - dp.z), dy = Math.abs(hp.y - dp.y);
+  if (gap < maxGap && dy < 0.3) return;
+  const f = grade.uniforms.uFade, f0 = f.value;
+  fadeTarget = 1; fadeRate = 1 / 0.3; await new Promise(r => setTimeout(r, 380));
+  if (hp.y > 0.3) {   // Harry is up somewhere (the gallery): he comes down beside Draco
+    const want = dp.clone().add(new THREE.Vector3(d, 0, 0)), route = nav.path(dp, want), at = route[route.length - 1] ?? want;
+    hp.set(at.x, 0, at.z);
+  } else {            // Draco comes to Harry, on the side she can reach
+    const dir = dp.clone().sub(hp).setY(0); if (dir.lengthSq() < 1e-4) dir.set(1, 0, 0); dir.normalize();
+    const want = hp.clone().addScaledVector(dir, d).setY(0), route = nav.path(want, want), at = route[route.length - 1] ?? want;
+    dp.set(at.x, 0, at.z); dFollow.reset();
+  }
+  const ab = dp.clone().sub(hp).setY(0).normalize();
+  harry.root.rotation.y = Math.atan2(ab.x, ab.z); draco.root.rotation.y = Math.atan2(-ab.x, -ab.z);
+  rig.snap(); fadeTarget = f0; fadeRate = 1 / 0.45;
+}
+cinema.bodies = () => [harry.root.position, draco.root.position, ...(crowd?.agents ?? []).filter(a => !a.gone).map(a => a.root.position)];
+{ const play0 = cinema.play.bind(cinema);
+  cinema.play = async (beats, opts = {}) => {
+    const both = beats.some(b => b.who === 'Harry') && beats.some(b => b.who === 'Draco');
+    if (both && opts.gather !== false) await gather();
+    return play0(beats, opts);
+  }; }
 story = ({ cottage: createCottageStory, school: createSchoolStory, library: createStory })[LEVEL]({ scene, ui, lib, magic, wyrm, harry, draco, hc, dc, startCast, dracoAI, setWands, cinema,
-  fadeTo: (v, secs = 1) => { fadeTarget = v; fadeRate = 1 / Math.max(0.05, secs); }, heal: () => { hearts = MAX_HEARTS; ui.hearts(hearts, MAX_HEARTS); }, getHarryPos: () => harry.root.position, fade: v => grade.uniforms.uFade.value = v });
+  fadeTo: (v, secs = 1) => { fadeTarget = v; fadeRate = 1 / Math.max(0.05, secs); }, keyDown: k => keys.has(k), heal: () => { hearts = MAX_HEARTS; ui.hearts(hearts, MAX_HEARTS); }, getHarryPos: () => harry.root.position, fade: v => grade.uniforms.uFade.value = v });
 
 // ------------------------------------------------------------------ loop
 const clock = new THREE.Clock();
@@ -341,7 +385,7 @@ const rig = createCameraRig({ camera, lib });
 wyrm.S.onImpactAt = (at, k) => rig.impact(at, k);
 // background students (crowd.js): they wander / chat / read, and panic when the wyrm rises
 let crowd = null;
-createCrowd(scene, lib).then(c => {
+createCrowd(scene, lib, { talk: TALK[LEVEL] ?? [], voice, pitch: Object.fromEntries(Object.entries(NPC_VOICE).map(([k, v]) => [k, v[2]])) }).then(c => {
   crowd = c;
   // every student can be hit by a spell (no aim assist toward them): crowd.js plays the hit, main adds the dazed
   // sparkle and Draco's interest
@@ -434,7 +478,16 @@ function frame() {
   const run = keys.has('ShiftLeft') || keys.has('ShiftRight');
   const want = mv.lengthSq() > 0 ? (run ? harry.runSpeed : harry.walkSpeed) : 0;
   hSpeed += (want - hSpeed) * (1 - Math.exp(-dt * (want > hSpeed ? 5 : 8)));
-  if (mv.lengthSq() > 0 && hc.t < 0) { mv.normalize(); turnToward(harry.root, mv, dt, 9); }
+  // fighting: Harry keeps his eyes on the wyrm and sidesteps / backs off while walking (running still turns him);
+  // the ready stance, low run and sidesteps come from the battle set
+  const lockOn = story.inFight && wyrm.S.alive && !run && knocked < 0;
+  harry.setStyle(story.inFight && wyrm.S.alive ? 'battle' : 'calm'); draco.setStyle(dracoAI.mode === 'fight' && wyrm.S.alive ? 'battle' : 'calm');
+  let hStrafe = 0;
+  if (lockOn) {
+    const toW = wyrm.S.headPos.clone().sub(harry.root.position).setY(0);
+    if (toW.lengthSq() > 1e-3 && hc.t < 0) turnToward(harry.root, toW.normalize(), dt, 8);
+    if (mv.lengthSq() > 0) { const ry = harry.root.rotation.y, m = mv.clone().normalize(); hStrafe = m.x * -Math.cos(ry) + m.z * Math.sin(ry); }
+  } else if (mv.lengthSq() > 0 && hc.t < 0) { mv.normalize(); turnToward(harry.root, mv, dt, 9); }
   // in a talk scene Harry turns to Draco once she is near
   if (cinema.active && hc.t < 0 && !story.seatH) { const d = draco.root.position.clone().sub(harry.root.position).setY(0); if (d.length() < 4 && d.length() > 0.05) turnToward(harry.root, d.normalize(), dt, 3); }
   if (hc.t >= 0) turnToward(harry.root, flatFwd, dt, 14);
@@ -446,6 +499,7 @@ function frame() {
   } else {
     // casting lets you strafe slowly in any direction
     if (hc.t >= 0 && mv.lengthSq() > 0) harry.root.position.addScaledVector(mv.normalize(), 0.8 * dt);
+    else if (lockOn && mv.lengthSq() > 0) harry.root.position.addScaledVector(mv.normalize(), hSpeed * dt * (harry.busy ? 0.3 : 1));
     else harry.root.position.addScaledVector(heading, hSpeed * dt * (harry.busy ? 0.3 : 1));
   }
   if (!story.seatH) collide(harry.root.position);
@@ -453,7 +507,7 @@ function frame() {
     const p = harry.root.position, gy = lib.groundAt(p.x, p.z, p.y);
     if (gy >= p.y) { p.y = gy; hFallV = 0; } else { hFallV += 9.8 * dt; p.y = Math.max(gy, p.y - hFallV * dt); }
   }
-  harry.ctx = livingCtx(harry, 'h', dt, hSpeed);
+  harry.ctx = livingCtx(harry, 'h', dt, hSpeed); harry.ctx.strafe = hStrafe;
   harry.update(dt, harry.busy ? 0 : hSpeed);
   updateCaster(hc, dt);
 
@@ -506,7 +560,18 @@ function frame() {
   }
   dSpeed += (dWant - dSpeed) * (1 - Math.exp(-dt * 4));
   const faceTarget = dc.t >= 0 ? dc.aim().clone().sub(dp).setY(0) : dSpeed > 0.15 ? toGoal : npcInterest?.turn ? npcInterest.ag.root.position.clone().sub(dp).setY(0) :(dracoAI.mode === 'fight' && wyrm.S.alive ? wyrm.S.headPos.clone().sub(dp).setY(0) : hp.clone().sub(dp).setY(0));
-  if (faceTarget.lengthSq() > 1e-4 && !story.seatD) turnToward(draco.root, faceTarget.normalize(), dt, dSpeed > 0.15 ? 6 : 4);
+  // standing and needing to face somewhere well off to the side, she turns with steps (the turn clips) instead of
+  // pivoting on her heels; the root turns at the clip's pace
+  if (dTurn) {
+    dTurn.t += dt; const k = Math.min(1, dTurn.t / dTurn.secs), e = k * k * (3 - 2 * k);
+    draco.root.rotation.y = dTurn.y0 + dTurn.angle * e;
+    if (k >= 1 || dSpeed > 0.3) dTurn = null;
+  } else if (faceTarget.lengthSq() > 1e-4 && !story.seatD) {
+    const want = Math.atan2(faceTarget.x, faceTarget.z); let dd = want - draco.root.rotation.y; dd = Math.atan2(Math.sin(dd), Math.cos(dd));
+    const st = dSpeed < 0.1 && dc.t < 0 && Math.abs(dd) > 1.0 ? draco.turnStep(dd) : null;
+    if (st) dTurn = { t: 0, secs: st.secs, angle: dd, y0: draco.root.rotation.y };
+    else turnToward(draco.root, faceTarget.normalize(), dt, dSpeed > 0.15 ? 6 : 4);
+  }
   const dHead = new THREE.Vector3(Math.sin(draco.root.rotation.y), 0, Math.cos(draco.root.rotation.y));
   dp.addScaledVector(dHead, dSpeed * dt);
   // people collision: Harry and Draco share the push (the one standing still gives way less), students too
@@ -515,6 +580,11 @@ function frame() {
     const sep = tmp.subVectors(dp, hp).setY(0), l = sep.length();
     if (l < 0.62 && l > 1e-4) { const k = 0.62 - l, wh = hSpeed > dSpeed ? 0.65 : 0.35; sep.normalize(); hp.addScaledVector(sep, -k * wh); dp.addScaledVector(sep, k * (1 - wh)); }
     separate(hp, bodies, 0.6); separate(dp, bodies, 0.6);
+  } else if (cinema.active && !story.seatH && !story.seatD) {
+    // in a scene the staging puts them close, but never inside each other: Draco gives way, gently
+    const sep = tmp.subVectors(dp, hp).setY(0), l = sep.length();
+    if (l < 0.5 && l > 1e-4) dp.addScaledVector(sep.normalize(), (0.5 - l) * Math.min(1, dt * 6));
+    separate(dp, bodies, 0.55);
   }
   if (!story.seatD) collide(dp); if (!story.seatH) collide(hp);
   crowd?.update(dt, { heroes: [hp, dp] });
@@ -544,7 +614,7 @@ function frame() {
   // --- camera: the rig (camera.js) orbits over Harry's shoulder with collision, look-ahead, FOV and impact springs
   const head = hp.clone().add(new THREE.Vector3(0, 1.55, 0));
   const hVel = heading.clone().multiplyScalar(hSpeed);
-  rig.update(dt, { head, yaw, pitch, dist, velocity: hVel, running: hSpeed > harry.walkSpeed * 1.3, aiming: hc.t >= 0 && !hc.fired, fight: story.inFight && wyrm.S.alive, shake });
+  rig.update(dt, { head, yaw, pitch, dist, velocity: hVel, running: hSpeed > harry.walkSpeed * 1.3, aiming: hc.t >= 0 && !hc.fired, fight: story.inFight && wyrm.S.alive, shake, near: [dp], bodies: (crowd?.agents ?? []).filter(a => !a.gone).map(a => a.root.position) });
   if (hc.fired && !hc._recoiled) { hc._recoiled = true; rig.recoil(hc.kind === 'strong' ? 1 : 0.45); } else if (!hc.fired) hc._recoiled = false;
   if (cinema.update(dt)) {   // the talk scene owns the camera; snap back to the orbit afterwards
     rig.snap(); camera.fov = 45; camera.updateProjectionMatrix();
@@ -560,6 +630,21 @@ function frame() {
   if (fadeTarget !== null) { const f = grade.uniforms.uFade; const s = Math.sign(fadeTarget - f.value); f.value += s * Math.min(Math.abs(fadeTarget - f.value), dt * fadeRate); if (f.value === fadeTarget) fadeTarget = null; }
   grade.uniforms.uTime.value = t; grade.uniforms.uHurt.value = hurt;
   aberr *= Math.exp(-dt * 5); grade.uniforms.uAberr.value = aberr;
+  // the goal marker: projected each frame; hidden when you're right there, pinned to the edge when off-screen
+  { const m = $('marker'), tgt = typeof markTarget === 'function' ? markTarget() : markTarget;
+    if (!tgt || cinema.active) m.classList.remove('show');
+    else {
+      const d = tgt.distanceTo(harry.root.position);
+      const v = tgt.clone().project(camera), behind = v.z > 1;
+      let x = (v.x * 0.5 + 0.5) * innerWidth, y = (-v.y * 0.5 + 0.5) * innerHeight;
+      if (behind) { x = innerWidth - x; y = innerHeight - 28; }
+      const pad = 34, edge = behind || x < pad || x > innerWidth - pad || y < pad || y > innerHeight - pad;
+      x = THREE.MathUtils.clamp(x, pad, innerWidth - pad); y = THREE.MathUtils.clamp(y, pad, innerHeight - pad);
+      m.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px)`;
+      m.classList.toggle('edge', edge); m.classList.toggle('show', d > 2.2);
+      m.querySelector('em').textContent = d > 6 ? `${Math.round(d)} m` : '';
+    } }
+  voice.listen(camera);
   composer.render();
   // the aiming dot only when spells can be cast (practice, the fight), never while walking around or talking
   { const want = !!(story.inFight || story.canCast?.()); if (reticleOn !== want) { reticleOn = want; $('reticle').style.display = want ? '' : 'none'; } }

@@ -103,7 +103,7 @@ async function loadKind(url) {
   } catch { return null; }
 }
 
-export async function createCrowd(scene, lib, { kinds = null, art = 'art/characters/' } = {}) {
+export async function createCrowd(scene, lib, { kinds = null, art = 'art/characters/', talk = [], voice = null, pitch = {} } = {}) {
   const plan = lib.npc;   // { agents: [{ kind, mode, at, face?, path? }], exits: [Vector3] }
   const agents = [];
   if (!plan?.agents?.length) return { agents, update() {}, react() {}, bodies: () => [] };
@@ -122,6 +122,13 @@ export async function createCrowd(scene, lib, { kinds = null, art = 'art/charact
     const ag = { root, mixer, K, act, mode: a.mode, home: a.mode, path: a.path, pi: 0, wait: Math.random() * 3, speed: 0, cur: null, t: 0, fear: 0,
       at: a.at.clone(), face: a.face, gone: false, partner: a.partner };
     ag.rate = 0.9 + Math.random() * 0.2;
+    // each person their own walk (whichever of the walk cycles their model carries) and their own talking manner
+    const walks = ['npc_walk_a', 'npc_walk_b', 'npc_walk_c', 'npc_walk_d'].filter(n => K.clips[n]);
+    ag.walkName = walks[Math.floor(Math.random() * walks.length)] ?? 'npc_walk_a';
+    ag.kind = a.kind; ag.talkT = 4 + Math.random() * 10;
+    ag.readName = K.clips.read_book && Math.random() < 0.5 ? 'read_book' : 'npc_idle_read_a'; ag.shelfT = 8 + Math.random() * 20;
+    // a resident starts at home (hidden) and comes out of their front door after a while (see update)
+    if (a.resident) { ag.res = { ...a.resident, state: 'inside', t: a.resident.wait }; ag.gone = true; root.visible = false; ag.path = a.resident.path; }
     ag.head = headOf(model); ag.neck = neckOf(model); ag.tiltNow = 0;
     ag.spine = boneOf(model, /Spine1?$/); ag.chestB = boneOf(model, /Spine2$/) ?? ag.spine;
     ag.lh = boneOf(model, /LeftHand$/); ag.rh = boneOf(model, /RightHand$/);
@@ -134,6 +141,13 @@ export async function createCrowd(scene, lib, { kinds = null, art = 'art/charact
   });
 
   // step a standing student back from shelves / walls until a reach in front of them is clear
+  function nextLine(ag, o) {
+    if (ag.li >= ag.conv.lines.length) { ag.conv = null; ag.talkT = 9 + Math.random() * 14; play(ag, 'npc_idle_chat_a', 0.6); play(o, 'npc_idle_chat_b', 0.6); return; }
+    const [who, text] = ag.conv.lines[ag.li++], sp = who ? o : ag, li = who ? ag : o;
+    const heard = voice?.speakAt(sp.kind, text, sp.root.position, pitch[sp.kind] ?? 1) || 0;
+    play(sp, 'npc_idle_chat_c', 0.45); play(li, 'npc_idle_chat_d', 0.6);
+    ag.lineT = (heard || 0.9 + text.length * 0.055) + 0.35 + Math.random() * 0.4;
+  }
   function standClear(root) {
     const fwd = new THREE.Vector3(Math.sin(root.rotation.y), 0, Math.cos(root.rotation.y)), p = root.position;
     const inBox = q => lib.colliders.some(c => (c.y1 ?? 5) > 0.7 && !(c.y0 > 1) && q.x > c.x0 - 0.1 && q.x < c.x1 + 0.1 && q.z > c.z0 - 0.1 && q.z < c.z1 + 0.1);
@@ -159,7 +173,7 @@ export async function createCrowd(scene, lib, { kinds = null, art = 'art/charact
   const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _h = new THREE.Vector3();
   function poseBook(ag) {
     if (!ag.book) return;
-    ag.book.visible = !ag.gone && ag.mode === 'read';
+    ag.book.visible = !ag.gone && ag.mode === 'read' && !ag.shelfing;
     if (!ag.book.visible) return;
     ag.lh.getWorldPosition(_a); ag.rh.getWorldPosition(_b); ag.head.getWorldPosition(_h);
     const mid = _a.clone().add(_b).multiplyScalar(0.5);
@@ -172,10 +186,11 @@ export async function createCrowd(scene, lib, { kinds = null, art = 'art/charact
   }
 
   function baseClip(ag) {
-    return { wander: 'npc_walk_a', chat: 'npc_idle_chat_a', read: 'npc_idle_read_a', flee: 'npc_flee_b', cower: 'npc_cower_a', idle: 'npc_idle_chat_b' }[ag.mode] ?? 'npc_idle_chat_b';
+    return { wander: ag.walkName, chat: 'npc_idle_chat_a', read: ag.readName ?? 'npc_idle_read_a', flee: 'npc_flee_b', cower: 'npc_cower_a', idle: 'npc_idle_chat_b' }[ag.mode] ?? 'npc_idle_chat_b';
   }
   function play(ag, name, fade = 0.35, once = false) {
-    const alt = { npc_walk_a: 'npc_walk_b', npc_idle_chat_a: 'npc_idle_chat_b', npc_flee_b: 'npc_flee_a', npc_startle_a: 'npc_startle_b' };
+    if (ag.waving > 0 && name !== 'npc_wave' && !/startle|flee|cower/.test(name)) return ag.cur;   // let a wave finish
+    const alt = { npc_walk_a: 'npc_walk_b', npc_walk_c: 'npc_walk_a', npc_walk_d: 'npc_walk_b', npc_idle_chat_a: 'npc_idle_chat_b', npc_idle_chat_c: 'npc_idle_chat_a', npc_idle_chat_d: 'npc_idle_chat_b', npc_wave: 'npc_idle_chat_a', npc_flee_b: 'npc_flee_a', npc_startle_a: 'npc_startle_b' };
     const a = ag.act(name) ?? ag.act(alt[name]) ?? ag.act('npc_idle_chat_b') ?? ag.act('idle_calm');
     if (!a || a === ag.cur) return a;
     a.reset(); a.timeScale = ag.rate; a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity); a.clampWhenFinished = once; a.play();
@@ -271,9 +286,52 @@ export async function createCrowd(scene, lib, { kinds = null, art = 'art/charact
     },
     update(dt, { heroes = [] } = {}) {
       const others = [...heroes, ...agents.filter(a => !a.gone).map(a => a.root.position)];
+      // conversations: the first of each chatting pair runs it; the speaker gestures (talking clip), the other
+      // listens (nods, arms folded), lines heard from where they stand when the player is near
       for (const ag of agents) {
+        if (ag.gone || ag.home !== 'chat' || ag.partner == null || agents.indexOf(ag) > ag.partner) continue;
+        const o = agents[ag.partner]; if (!o || o.gone) continue;
+        if (ag.mode !== 'chat' || o.mode !== 'chat') { ag.conv = null; continue; }
+        if (ag.conv) { if ((ag.lineT -= dt) <= 0) nextLine(ag, o); }
+        else if ((ag.talkT -= dt) <= 0 && talk.length) {
+          const pool = talk.filter(c => c !== ag.lastConv); ag.conv = pool[Math.floor(Math.random() * pool.length)]; ag.lastConv = ag.conv; ag.li = 0; ag.lineT = 0;
+        }
+      }
+      for (const ag of agents) {
+        // residents: at home -> the door opens, out they come and walk their round -> back to the door, in, it shuts
+        if (ag.res) {
+          const R = ag.res;
+          if (R.state === 'inside') {
+            if ((R.t -= dt) <= 0) {
+              lib.openVillageDoor?.(R.door, 3.0); R.state = 'out'; ag.gone = false; ag.root.visible = true; ag.mode = 'wander'; ag.pi = 0; ag.wait = 0.5; ag.speed = 0;
+              ag.root.position.copy(R.at); ag.root.rotation.y = Math.atan2(R.out.x, R.out.z); play(ag, 'npc_idle_chat_b', 0);
+            }
+            continue;
+          }
+          if (R.state === 'out' && ag.mode === 'wander') {   // the round ends when the walk wraps from its last point (the doorstep)
+            if (R.prevPi === ag.path.length - 1 && ag.pi === 0) { R.state = 'home'; lib.openVillageDoor?.(R.door, 3.0); }
+            R.prevPi = ag.pi;
+          }
+          if (R.state === 'home') {
+            const ok = steer(ag, R.at, speedOf(ag, ag.walkName) * 0.8, dt, others, 0.25);
+            play(ag, ag.walkName, 0.3);
+            if (ok) { R.state = 'inside'; R.t = 25 + Math.random() * 35; ag.gone = true; ag.root.visible = false; }
+            ag.mixer.update(dt); continue;
+          }
+        }
         if (ag.gone) continue;
         ag.t += dt;
+        // villagers greet Harry: the first time he comes close they look at him and wave
+        if (/villager/.test(ag.kind) && ag.K.clips.npc_wave && heroes[0] && !ag.waved && ag.mode !== 'flee' && ag.root.position.distanceTo(heroes[0]) < 3.4) {
+          ag.waved = true; ag.waving = ag.K.clips.npc_wave.duration / ag.rate - 0.3; play(ag, 'npc_wave', 0.3, true);
+          ag.look = heroes[0].clone(); ag.lookT = 3; if (ag.mode === 'wander') ag.wait = Math.max(ag.wait, 2.6);
+        }
+        if (ag.waving && (ag.waving -= dt) <= 0) { ag.waving = 0; play(ag, ag.mode === 'wander' && ag.wait <= 0 ? ag.walkName : baseClip(ag), 0.5); }
+        if (heroes[0] && ag.waved && ag.root.position.distanceTo(heroes[0]) > 12) ag.waved = false;
+        if (ag.mode === 'read' && ag.K.clips.browse_shelf) {
+          if (ag.shelfing) { if ((ag.shelfing -= dt) <= 0) { ag.shelfing = 0; play(ag, baseClip(ag), 0.6); ag.shelfT = 18 + Math.random() * 25; } }
+          else if ((ag.shelfT -= dt) <= 0) { play(ag, 'browse_shelf', 0.5, true); ag.shelfing = ag.K.clips.browse_shelf.duration / ag.rate - 0.4; }
+        }
         if (ag.mode === 'wander' && ag.path?.length) {
           if (ag.wait > 0) {
             // stopping: keep the walk going (slowing with the body) until nearly still, then the idle
@@ -281,7 +339,7 @@ export async function createCrowd(scene, lib, { kinds = null, art = 'art/charact
             if (ag.speed < 0.25) play(ag, 'npc_idle_chat_b', 0.5);
             else ag.root.position.addScaledVector(new THREE.Vector3(Math.sin(ag.root.rotation.y), 0, Math.cos(ag.root.rotation.y)), ag.speed * dt);
           } else {
-            play(ag, 'npc_walk_a', 0.4);
+            play(ag, ag.walkName, 0.4);
             // corners are rounded a little: the next waypoint is taken 0.7 m before reaching this one (more cut the
             // arcade's corner columns); a stop waits for arrival
             const stopHere = ag.stopNext ??= Math.random() < 0.25;
@@ -317,7 +375,7 @@ export async function createCrowd(scene, lib, { kinds = null, art = 'art/charact
           if (ag.mode === 'chat' && ag.partner != null) { const o = agents[ag.partner]; if (o) { const d = o.root.position.clone().sub(ag.root.position); let r = Math.atan2(d.x, d.z) - ag.root.rotation.y; r = Math.atan2(Math.sin(r), Math.cos(r)); ag.root.rotation.y += r * (1 - Math.exp(-dt * 2)); } }
         }
         // onlookers: hold the startle a moment, then go back to their clip, facing what happened for a while
-        if (ag.startleT > 0 && (ag.startleT -= dt) <= 0 && ag.mode !== 'hit' && ag.mode !== 'startle' && ag.mode !== 'cower' && ag.mode !== 'flee') play(ag, ag.mode === 'wander' && ag.wait <= 0 ? 'npc_walk_a' : baseClip(ag), 0.5);
+        if (ag.startleT > 0 && (ag.startleT -= dt) <= 0 && ag.mode !== 'hit' && ag.mode !== 'startle' && ag.mode !== 'cower' && ag.mode !== 'flee') play(ag, ag.mode === 'wander' && ag.wait <= 0 ? ag.walkName : baseClip(ag), 0.5);
         if (ag.lookT > 0 && ag.mode !== 'startle') {
           ag.lookT -= dt;
           if (ag.mode !== 'wander' || ag.wait > 0) { const d = ag.look.clone().sub(ag.root.position); let r = Math.atan2(d.x, d.z) - ag.root.rotation.y; r = Math.atan2(Math.sin(r), Math.cos(r)); ag.root.rotation.y += r * (1 - Math.exp(-dt * 3)); }
@@ -328,8 +386,11 @@ export async function createCrowd(scene, lib, { kinds = null, art = 'art/charact
         if (ag.mode === ag.home && ag.home !== 'wander' && ag.t > 0.5) { const back = ag.at.clone().sub(ag.root.position).setY(0); if (back.length() > 0.05) ag.root.position.addScaledVector(back, Math.min(1, dt * 0.8)); }
         pushOut(ag.root.position);
         // walking / running legs play at the body's real speed (no gliding while speeding up, slowing or turning)
-        if (ag.cur && /walk|flee/.test(ag.curName)) ag.cur.timeScale = THREE.MathUtils.clamp(ag.speed / speedOf(ag, ag.curName), 0.35, 1.5);
-        ag.mixer.update(dt);
+        if (ag.cur && /walk|flee/.test(ag.curName)) ag.cur.timeScale = THREE.MathUtils.clamp(ag.speed / speedOf(ag, ag.curName), 0.2, 1.5);   // steps match the ground speed
+        // far from the player (the village green, the end of the lane): animate at a third of the frame rate
+        ag.lodAcc = (ag.lodAcc ?? 0) + dt;
+        const far = heroes[0] && ag.root.position.distanceTo(heroes[0]) > 35;
+        if (!far || (ag.lodTick = ((ag.lodTick ?? Math.floor(Math.random() * 3)) + 1) % 3) === 0) { ag.mixer.update(ag.lodAcc); ag.lodAcc = 0; }
         // level the head: remove the clip's baked-in upward tilt (not while startled: looking up at the wyrm is the point)
         const want = ag.curName === 'npc_startle_a' ? 0 : (ag.K.tilt?.[ag.curName] ?? 0);
         ag.tiltNow += (want - ag.tiltNow) * (1 - Math.exp(-dt * 3));

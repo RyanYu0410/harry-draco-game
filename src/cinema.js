@@ -125,6 +125,13 @@ export function createCinema({ camera, chars, ui, lib = null }) {
       // keep the lens out of walls and furniture: pull the camera toward its subject until the line of sight is clear
       if (lib?.colliders) { let fr = 1; for (const c of lib.colliders) if ((c.y1 ?? 5) > 0.5) fr = Math.min(fr, segBox(s.look, s.pos, c, 0.15)); if (fr < 1) s.pos = s.look.clone().lerp(s.pos, Math.max(0.25, fr - 0.05)); }
       if (lib?.clampCamera) lib.clampCamera(s.pos, s.look);
+      // never inside a person: anyone standing where the lens would be (a third character, a student, the listener
+      // when the two stand very close) pushes it out sideways to just clear of their body
+      for (const p of C.bodies?.() ?? []) {
+        if (s.pos.y < p.y - 0.1 || s.pos.y > p.y + 1.95) continue;
+        const dx = s.pos.x - p.x, dz = s.pos.z - p.z, dd = Math.hypot(dx, dz);
+        if (dd < 0.4) { const k = dd > 1e-3 ? 0.42 / dd : 0; if (k) { s.pos.x = p.x + dx * k; s.pos.z = p.z + dz * k; } else s.pos.x += 0.42; }
+      }
       // slow push-in + handheld drift
       const k = Math.min(1, C.shotT / 6);
       const dir = s.look.clone().sub(s.pos);

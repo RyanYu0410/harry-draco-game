@@ -265,10 +265,11 @@ export function buildCottage(scene) {
   for (let i = 0; i < 5; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshStandardMaterial({ color: [0xffd34d, 0xff8fb0, 0xffffff][i % 3] })); b.position.set(tx + 0.1 + (r() - 0.5) * 0.12, 1.04 + r() * 0.06, tz - 0.3 + (r() - 0.5) * 0.12); g.add(b); bouquet.push(b); }
   props.place('cottage_vase_flowers', new THREE.Vector3(tx + 0.25, TOP, tz - 0.32), { rotY: 0.8, fit: { h: 0.45 }, fallback: bouquet });
   // bookshelf on the west wall (the model faces +Z, so turned to face the room, +X)
-  const shelf = [box(0.4, 2.0, 1.6, darkOak, IN.x0 + 0.2, 1.0, 1.6, { collide: true })];
+  const shelf = [box(0.4, 2.0, 1.6, darkOak, IN.x0 + 0.73, 1.0, 1.6, { collide: true })];
   const bc = [0x7a2a22, 0x2a4a36, 0x2b3a5a, 0x8a6b3a, 0x5a2a44];
-  for (let s = 0; s < 4; s++) { let pz = 0.9; while (pz < 2.25) { const bw = 0.04 + r() * 0.05, bh = 0.22 + r() * 0.12; const b = new THREE.Mesh(new THREE.BoxGeometry(0.22, bh, bw), new THREE.MeshStandardMaterial({ color: bc[Math.floor(r() * bc.length)], roughness: 0.7 })); b.position.set(IN.x0 + 0.25, 0.2 + s * 0.48 + bh / 2, pz + bw / 2); b.castShadow = true; g.add(b); shelf.push(b); pz += bw + 0.005; } }
-  props.place('cottage_bookshelf', new THREE.Vector3(IN.x0 + 0.22, 0, 1.6), { rotY: Math.PI / 2, fit: { w: 1.6, h: 2.0, d: 0.4 }, fallback: shelf });
+  for (let s = 0; s < 4; s++) { let pz = 0.9; while (pz < 2.25) { const bw = 0.04 + r() * 0.05, bh = 0.22 + r() * 0.12; const b = new THREE.Mesh(new THREE.BoxGeometry(0.22, bh, bw), new THREE.MeshStandardMaterial({ color: bc[Math.floor(r() * bc.length)], roughness: 0.7 })); b.position.set(IN.x0 + 0.78, 0.2 + s * 0.48 + bh / 2, pz + bw / 2); b.castShadow = true; g.add(b); shelf.push(b); pz += bw + 0.005; } }
+  props.place('cottage_bookshelf', new THREE.Vector3(IN.x0 + 0.52 + 0.21, 0, 1.6),   // (in front of the ~0.5 m deep wall panels)
+    { rotY: Math.PI / 2, fit: { w: 1.6, h: 2.0, d: 0.4 }, fallback: shelf });
   const rug = new THREE.Mesh(new THREE.CircleGeometry(1.4, 48), new THREE.MeshStandardMaterial({ roughness: 0.95, map: canvasTex(256, 256, (c, w, h) => {
     for (let i = 0; i < 8; i++) { c.fillStyle = ['#b8553a', '#e8c88a', '#5a7a4a', '#e8c88a'][i % 4]; c.beginPath(); c.arc(128, 128, 128 - i * 15, 0, 7); c.fill(); }
   }) }));
@@ -281,7 +282,7 @@ export function buildCottage(scene) {
     for (let i = 0; i < 7; i++) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.09 * s, 10, 8), leaf); l.position.set(x + (r() - 0.5) * 0.2 * s, y + (0.25 + r() * 0.25) * s, z + (r() - 0.5) * 0.2 * s); l.scale.y = 1.4; l.castShadow = true; g.add(l); parts.push(l); }
     props.place('cottage_potted_plant', new THREE.Vector3(x, y, z), { rotY: r() * 6.28, fit: { h: 0.6 * s }, fallback: parts });
   };
-  plant(-4.4, 0, -3.4, 2); plant(4.4, 0, 3.4, 1.8); plant(2.5, sill + 0.06, IN.z1 - 0.06, 0.9); plant(1.4, sill + 0.06, IN.z1 - 0.06, 0.7);
+  plant(-4.05, 0, -3.05, 2); plant(4.05, 0, 3.05, 1.8);   // clear of the wall panels plant(2.5, sill + 0.06, IN.z1 - 0.06, 0.9); plant(1.4, sill + 0.06, IN.z1 - 0.06, 0.7);
 
   // ---------------- the two wands on the west window's sill
   const wandProps = [];
@@ -393,6 +394,20 @@ export function buildCottage(scene) {
   // the village the cottage stands at the edge of (town.js): the lane past the garden's north wall, houses, a green and
   // a church. Nothing is built near the garden, nor east-south-east of it, where the low sun would be blocked.
   const town = buildTown(g, { keepClear: (x, z) => (x > GARDEN.x0 - 3 && x < GARDEN.x1 + 3 && z > GARDEN.z0 - 2.5 && z < GARDEN.z1 + 3) || (x > GARDEN.x1 - 2 && z > -14) || (z > GARDEN.z1 && x > -12) });
+  // the village's front doors nearest the lane get a door that opens (an oak leaf over the model's own door, a dark
+  // doorway behind it): residents come out of them, walk the lane, and go back in (crowd.js 'resident')
+  const vDoors = town.doors.filter(d => Math.abs(d.pos.z - LANE_Z) < 14 && Math.hypot(d.pos.x - 6, d.pos.z - LANE_Z) < 34)
+    .sort((a, b) => Math.hypot(a.pos.x - 6, a.pos.z - LANE_Z) - Math.hypot(b.pos.x - 6, b.pos.z - LANE_Z)).slice(0, 3);
+  const doorAnims = vDoors.map(d => {
+    const side = new THREE.Vector3(Math.cos(d.rot), 0, -Math.sin(d.rot));   // along the front, to the house's left
+    const front = d.pos.clone().addScaledVector(d.out, 0.04);
+    const hole = new THREE.Mesh(new THREE.PlaneGeometry(d.w * 0.98, d.h * 0.98), new THREE.MeshBasicMaterial({ color: 0x0b0806 }));
+    hole.position.copy(front).setY(d.h / 2); hole.rotation.y = d.rot; hole.visible = false; g.add(hole);
+    const pivot = new THREE.Group(); pivot.position.copy(front).addScaledVector(side, d.w / 2).addScaledVector(d.out, 0.02); pivot.rotation.y = d.rot; g.add(pivot);
+    modelFit('cottage_door_plank', { w: d.w, h: d.h, d: 0.06 }).then(wrap => { if (!wrap) return; wrap.position.x = -d.w / 2; pivot.add(wrap); });
+    return { d, pivot, hole, ang: 0, openT: 0 };
+  });
+  const openVillageDoor = (i, secs = 3.2) => { const a = doorAnims[i]; if (a) a.openT = secs; };
   buildCountryside(g, { centre: new THREE.Vector3(6, 0, 0), inner: 15, near: 26, outer: 145, seed: 5, keepOut: town.mask, extraTrees: town.trees });
   addMist(g, { centre: new THREE.Vector3(6, 0, 0), inner: 34, outer: 150, color: 0xe8d4cc, sunDir: DAWN });
   const sun = new THREE.DirectionalLight(0xffa868, 3.8);
@@ -449,6 +464,8 @@ export function buildCottage(scene) {
   console.info(`[cottage] ${colliders.length} colliders, ${beds.length} flower beds, ${lawnSpots.length} grass tufts`);
   return {
     kind: 'cottage', colliders, beds,
+    door: { mid: doorMid },
+    openVillageDoor: (i, secs) => openVillageDoor(i, secs),   // (story.js: whoever walks up to it puts a hand out to push it)
     camBlockers: [{ x0: XI + 0.3, x1: XO - 0.3, z0: -0.8, z1: 0.8, y0: DH, y1: H + 2 }],   // the wall over the door
     wandProps, mugs, canSpot, canProp, handProp,
     bench: { pos: new THREE.Vector3(11, 0, 4.65), rotY: Math.PI },   // seat centre on the floor, facing -Z
@@ -457,12 +474,26 @@ export function buildCottage(scene) {
     // gilet and wellies, elderly woman in a cardigan): one walking the lane, one coming down from the village, a neighbour by the gate, one on the far verge
     npc: {
       agents: [
+        // by the garden: one walking the lane, a pair chatting over the gate, one on the far verge
         { kind: 'npc_villager_a', mode: 'wander', at: new THREE.Vector3(-4, 0, LANE_Z + 0.6), path: [new THREE.Vector3(17, 0, LANE_Z - 0.4), new THREE.Vector3(-6, 0, LANE_Z + 0.6), new THREE.Vector3(-12, 0, LANE_Z + 0.4), new THREE.Vector3(-6, 0, LANE_Z + 0.6)] },
-        { kind: 'npc_villager_b', mode: 'wander', at: new THREE.Vector3(10.5, 0, -16), path: [new THREE.Vector3(10.6, 0, -24), new THREE.Vector3(10.2, 0, LANE_Z - 0.6), new THREE.Vector3(-2, 0, LANE_Z - 0.9), new THREE.Vector3(10.2, 0, LANE_Z - 0.6)] },
-        { kind: 'npc_villager_c', mode: 'chat', at: new THREE.Vector3(GATE.x + 1.2, 0, GARDEN.z0 - 1.3), face: 0 },
+        { kind: 'npc_villager_c', mode: 'chat', at: new THREE.Vector3(GATE.x + 1.25, 0, GARDEN.z0 - 1.2), partner: 2 },
+        { kind: 'npc_villager_b', mode: 'chat', at: new THREE.Vector3(GATE.x + 2.0, 0, GARDEN.z0 - 2.1), partner: 1 },
         { kind: 'npc_villager_d', mode: 'chat', at: new THREE.Vector3(2.6, 0, LANE_Z - 2.3), face: Math.PI * 0.1 },
+        // up in the village: two pairs on the green, someone heading down the street
+        { kind: 'npc_villager_a', mode: 'chat', at: new THREE.Vector3(30.5, 0, -55.5), partner: 5 },
+        { kind: 'npc_villager_d', mode: 'chat', at: new THREE.Vector3(31.3, 0, -56.3), partner: 4 },
+        { kind: 'npc_villager_c', mode: 'chat', at: new THREE.Vector3(41.5, 0, -57.0), partner: 7 },
+        { kind: 'npc_villager_b', mode: 'chat', at: new THREE.Vector3(42.4, 0, -56.3), partner: 6 },
+        ...vDoors.map((d, i) => {
+          const step = d.pos.clone().addScaledVector(d.out, 3.4), lane = new THREE.Vector3(step.x, 0, LANE_Z - 0.9);
+          return { kind: ['npc_villager_b', 'npc_villager_a', 'npc_villager_d'][i % 3], mode: 'wander', at: d.pos.clone(),
+            resident: { door: i, at: d.pos.clone().addScaledVector(d.out, -0.25), out: d.out.clone(), wait: 6 + i * 9,
+              path: [d.pos.clone().addScaledVector(d.out, 1.2), step, lane, lane.clone().add(new THREE.Vector3(i % 2 ? -9 : 9, 0, 0)), lane.clone(), step, d.pos.clone().addScaledVector(d.out, 0.7)] } };
+        }),
+        { kind: 'npc_villager_b', mode: 'wander', at: new THREE.Vector3(12, 0, -30), path: [new THREE.Vector3(10.6, 0, -24), new THREE.Vector3(10.2, 0, LANE_Z - 0.6), new THREE.Vector3(-2, 0, LANE_Z - 0.9), new THREE.Vector3(10.2, 0, LANE_Z - 0.6), new THREE.Vector3(13, 0, -40), new THREE.Vector3(16, 0, -48)] },
       ],
       exits: [new THREE.Vector3(-20, 0, LANE_Z), new THREE.Vector3(24, 0, LANE_Z - 3)],
+      // residents of the houses across the lane: out of the front door, along the lane and back home (crowd.js)
     },
     spawn: new THREE.Vector3(-0.6, 0, 1.6), dracoSpawn: new THREE.Vector3(10.2, 0, 0.6),
     sillPos: new THREE.Vector3(-1.9, 0, IN.z1 - 0.6), gardenCentre: centre,
@@ -502,6 +533,10 @@ export function buildCottage(scene) {
       gate.want = near(new THREE.Vector3(GATE.x, 0, GARDEN.z0), 2.4) ? 1.6 : 0;   // swings out toward the lane
       gate.ang += (gate.want - gate.ang) * (1 - Math.exp(-dt * (gate.want ? 4 : 2))); gate.pivot.rotation.y = gate.ang;
       lawn.update(time);
+      for (const a of doorAnims) {   // the village doors: open while someone comes or goes, then swing shut
+        a.openT -= dt; const want = a.openT > 0 ? -1.45 : 0;
+        a.ang += (want - a.ang) * (1 - Math.exp(-dt * (want ? 3.5 : 2))); a.pivot.rotation.y = a.d.rot + a.ang; a.hole.visible = a.ang < -0.05;
+      }
       for (let i = 0; i < flames.length; i++) { const k = 0.8 + 0.2 * Math.sin(time * 11 + i * 2) * Math.sin(time * 4.3 + i); flames[i].scale.set(0.22 * k, 0.4 * (0.85 + 0.3 * k), 1); }
       fire.intensity = 2.2 + 0.5 * Math.sin(time * 9) * Math.sin(time * 3.3);
 

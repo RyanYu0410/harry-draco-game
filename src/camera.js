@@ -37,7 +37,9 @@ export function createCameraRig({ camera, lib, baseFov = 45 }) {
     },
     recoil(k = 1) { recoil = Math.max(recoil, k); },
     shake(s) { shakeAmt = Math.max(shakeAmt, s); },
-    // o: { head (Vector3), yaw, pitch, dist, velocity (Vector3, m/s), running, aiming, fight, shake (from magic) }
+    // o: { head (Vector3), yaw, pitch, dist, velocity (Vector3, m/s), running, aiming, fight, shake (from magic),
+    //      bodies: [Vector3] other people's feet (students): kept out of the boom like walls;
+    //      near: [Vector3] the companion: the lens never ends up inside her }
     update(dt, o) {
       t += dt;
       shakeAmt = Math.max(shakeAmt * Math.exp(-dt * 5), o.shake ?? 0);
@@ -50,6 +52,7 @@ export function createCameraRig({ camera, lib, baseFov = 45 }) {
         let frac = 1;
         for (const c of lib.colliders) frac = Math.min(frac, segBox(pv, want, c, 0.18));
         for (const c of lib.camBlockers ?? []) frac = Math.min(frac, segBox(pv, want, c, 0.12));   // camera-only (a wall over a door)
+        for (const b of o.bodies ?? []) frac = Math.min(frac, segBox(pv, want, { x0: b.x - 0.26, x1: b.x + 0.26, z0: b.z - 0.26, z1: b.z + 0.26, y0: b.y, y1: b.y + 1.85 }, 0.08));   // other people
         const b = lib.bounds;
         if (b) {   // the level's outer walls
           for (const [p, w, lo, hi] of [[pv.x, want.x, b.x0 + 0.15, b.x1 - 0.15], [pv.z, want.z, b.z0 + 0.15, b.z1 - 0.15]]) {
@@ -70,6 +73,15 @@ export function createCameraRig({ camera, lib, baseFov = 45 }) {
       boom += (allowed - boom) * (1 - Math.exp(-dt * (allowed < boom ? 30 : 2.5)));   // in fast, out slow
       if (first) boom = allowed;
       const target = pivot.clone().addScaledVector(dir, boom);
+      // the companion (Draco) walks right behind the player: she doesn't block the view like a wall, but the lens
+      // must never end up inside her, so it slides in along the boom just past her
+      for (const b of o.near ?? []) {
+        for (let k = 0; k < 6; k++) {
+          const dx = target.x - b.x, dz = target.z - b.z;
+          if (Math.hypot(dx, dz) > 0.36 || target.y < b.y - 0.1 || target.y > b.y + 1.9) break;
+          target.addScaledVector(dir, -0.18);
+        }
+      }
       lib.clampCamera?.(target, o.head);
       // spring follow; the look point leads the motion a little
       const lead = (o.velocity ?? new THREE.Vector3()).clone().setY(0).multiplyScalar(0.18);
