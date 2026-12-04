@@ -7,6 +7,17 @@
 // mask() flattens the countryside (landscape.js) under the village and keeps its fields and copses out.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createProps } from './props.js';
+
+// The houses and the church are Tripo models (art/props/village_*.glb), fitted to each plot's footprint. The box-built
+// versions below stay as the code that lays the village out (plots, chimney smoke, walls, headstones), not as geometry.
+// HOUSE: per model, its yaw (so its front faces local +Z) and its height and chimney tops as fractions of its width.
+const HOUSE = {
+  village_house_a: { yaw: 0, h: 1.10, chim: [[-0.42, 1.0], [0.42, 1.0]] },   // brick, two storeys, a chimney each gable
+  village_house_b: { yaw: 0, h: 0.86, chim: [[-0.36, 1.0]] },                // stone cottage, one big chimney
+  village_house_c: { yaw: 0, h: 1.27, chim: [[0.3, 1.0]] },                  // timber-framed, one brick chimney
+};
+const CHURCH_MODEL = { yaw: Math.PI / 2, len: 30 };   // the model's long axis is its z
 
 function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 function canvasTex(w, h, draw, { srgb = true } = {}) {
@@ -80,6 +91,7 @@ function distToSeg(px, pz, a, b) {
 
 export function buildTown(group, { keepClear = () => false, seed = 21 } = {}) {
   const r = rng(seed), tx = textures(rng(seed + 1));
+  const props = createProps(group, { envIntensity: 0.55 });
   const mats = {
     plaster: new THREE.MeshStandardMaterial({ map: tx.plaster, vertexColors: true, roughness: 0.95 }),
     stone: new THREE.MeshStandardMaterial({ map: tx.stone, vertexColors: true, roughness: 0.95 }),
@@ -168,8 +180,12 @@ export function buildTown(group, { keepClear = () => false, seed = 21 } = {}) {
     return R;
   }
 
-  function church(M) {
+  function church(M, { body = true } = {}) {
     const W = 18, D = 8.5, E = 7, pitch = 0.95, rise = (D / 2) * Math.tan(pitch), o = 0.4, ST = 0xe0d6c4;
+    if (!body) {   // the model church stands here: only the headstones in its yard
+      for (let i = 0; i < 14; i++) add('stone', boxGeo(0.5 + r() * 0.2, 0.7 + r() * 0.4, 0.14), at(M, -4 + r() * 18, 0.35, -D / 2 - 3 - r() * 7, (r() - 0.5) * 0.3), 0xbfb6a6);
+      return { x: -W / 2 - 2.2 };
+    }
     add('stone', boxGeo(W, E, D), at(M, 0, E / 2, 0), ST);
     const L = (D / 2 + o) / Math.cos(pitch);
     for (const s of [-1, 1]) { const g = boxGeo(W + 2 * o, 0.2, L); g.rotateX(s * pitch); add('roof', g, at(M, 0, E + rise - ((D / 2 + o) * Math.tan(pitch)) / 2 + 0.1, s * (D / 2 + o) / 2), 0x5a5c64); }
@@ -230,14 +246,10 @@ export function buildTown(group, { keepClear = () => false, seed = 21 } = {}) {
     const kindRoll = r(), wall = kindRoll < 0.5 ? 'plaster' : kindRoll < 0.8 ? 'stone' : 'brick';
     const storeys = opts.storeys ?? (r() < 0.6 ? 2 : 1);
     const M = T(x, 0, z, rot);
-    house(M, { W, D, storeys, wall, wallTint: wall === 'plaster' ? PLASTER[Math.floor(r() * PLASTER.length)] : wall === 'stone' ? STONE[Math.floor(r() * STONE.length)] : 0xffffff,
-      roofTint: ROOF[Math.floor(r() * ROOF.length)], timbered: r() < 0.45, pitch: 0.6 + r() * 0.25, chimneys: 1 + (r() < 0.5 ? 1 : 0), lights: true });
-    // a lower back wing on some
-    if (r() < 0.4) {
-      const w2 = Math.min(W * 0.55, 4.5), d2 = 3.4, side = (r() < 0.5 ? -1 : 1) * (W / 2 - w2 / 2);
-      house(at(M, side, 0, -D / 2 - d2 / 2 + 0.05, 0), { W: w2, D: d2, storeys: 1, wall, wallTint: 0xece6da, roofTint: ROOF[Math.floor(r() * ROOF.length)], timbered: false, pitch: 0.55, chimneys: 0, door: false, lights: false });
-      placed.push({ x: x - Math.sin(rot) * (D / 2 + d2 / 2), z: z - Math.cos(rot) * (D / 2 + d2 / 2), hw: w2 / 2 + 0.3, hd: d2 / 2, rot });
-    }
+    void storeys;
+    const name = wall === 'brick' ? 'village_house_a' : wall === 'stone' ? 'village_house_b' : 'village_house_c', H = HOUSE[name];
+    props.place(name, new THREE.Vector3(x, 0, z), { rotY: rot + H.yaw, fit: { w: W } });   // uniform: the model keeps its proportions
+    for (const [cx, cy] of H.chim) if (r() < 0.6) smokeSpots.push(new THREE.Vector3(cx * W, cy * H.h * W + 0.3, 0).applyMatrix4(M));
     // front-garden wall along the street
     const fw = W + 1.2;
     add('stone', boxGeo(fw, 0.8, 0.4), at(M, 0, 0.4, D / 2 + 1.9), STONE[Math.floor(r() * STONE.length)]);
@@ -247,7 +259,8 @@ export function buildTown(group, { keepClear = () => false, seed = 21 } = {}) {
   };
 
   // church first (it has the best spot), then houses along every lane, then round the green
-  const cM = T(CHURCH.x, 0, CHURCH.z, CHURCH.rot); const ch = church(cM);
+  const cM = T(CHURCH.x, 0, CHURCH.z, CHURCH.rot); const ch = church(cM, { body: false });
+  props.place('village_church', new THREE.Vector3(CHURCH.x - 0.5, 0, CHURCH.z), { rotY: CHURCH.rot + CHURCH_MODEL.yaw, fit: { d: CHURCH_MODEL.len } });
   placed.push({ x: CHURCH.x + 2, z: CHURCH.z, hw: 16, hd: 6, rot: CHURCH.rot }, { x: CHURCH.x, z: CHURCH.z - 9, hw: 11, hd: 5, rot: CHURCH.rot });
   void ch;
   for (const st of streets) {

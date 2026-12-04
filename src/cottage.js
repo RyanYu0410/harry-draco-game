@@ -40,6 +40,17 @@ export function buildCottage(scene) {
     return m;
   };
 
+  // a Tripo model (art/props/<name>.glb) fitted to a size: w/h/d along its own x/y/z (missing ones follow the mean),
+  // centred on x/z with its base at y = 0. Used for the pieces that move (the door and the gate swing on pivots).
+  const modelFit = (name, { w, h, d }) => new GLTFLoader().loadAsync(`art/props/${name}.glb`).then(gl => {
+    const m = gl.scene; const bb = new THREE.Box3().setFromObject(m), sz = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
+    const k = { x: w ? w / sz.x : null, y: h ? h / sz.y : null, z: d ? d / sz.z : null }, given = Object.values(k).filter(v => v), mean = given.reduce((a, b) => a + b, 0) / given.length;
+    m.scale.set(k.x ?? mean, k.y ?? mean, k.z ?? mean);
+    m.position.set(-c.x * m.scale.x, -bb.min.y * m.scale.y, -c.z * m.scale.z);
+    m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.material.envMapIntensity = 0.7; } });
+    const wrap = new THREE.Group(); wrap.add(m); return wrap;
+  }).catch(() => null);
+
   // ---------------- materials
   const plaster = new THREE.MeshStandardMaterial({ color: 0xd9ccb4, roughness: 0.95, map: canvasTex(256, 256, (c, w, h) => {
     c.fillStyle = '#fff'; c.fillRect(0, 0, w, h); for (let i = 0; i < 500; i++) { c.fillStyle = `rgba(150,130,100,${r() * 0.025})`; c.beginPath(); c.arc(r() * w, r() * h, 4 + r() * 14, 0, 7); c.fill(); }
@@ -120,6 +131,15 @@ export function buildCottage(scene) {
     leafBox(0.02, 0.1, 0.1, iron, leafT / 2 + 0.01, 1.0, leafW - 0.14);   // ring boss
     leafBox(0.02, 0.18, 0.04, iron, leafT / 2 + 0.012, 1.12, leafW - 0.28);   // latch handle
     leafBox(0.02, 0.025, 0.2, iron, -leafT / 2 - 0.012, 1.1, leafW - 0.12); }   // latch bar (room side)
+  // the Tripo plank door (art/props/cottage_door_plank.glb) replaces the stand-in above once it loads: mirrored and
+  // turned so its strap-hinge edge sits on the hinge and its face (hinges, ring, latch) looks out to the garden
+  { const built = [...doorPivot.children];
+    modelFit('cottage_door_plank', { w: leafW, h: DH - 0.02, d: 0.075 }).then(wrap => {
+      if (!wrap) return;
+      wrap.scale.x = -1; wrap.rotation.y = Math.PI / 2; wrap.position.z = 0.02 + leafW / 2;
+      for (const b of built) b.visible = false;
+      doorPivot.add(wrap);
+    }); }
   const DOOR_OPEN = swing;
   let doorAng = DOOR_OPEN, doorWant = DOOR_OPEN;
   doorPivot.rotation.y = doorAng;
@@ -294,9 +314,10 @@ export function buildCottage(scene) {
   { const pierH = 1.15, ps = 0.48, pier = stone.clone(); pier.color.set(0xd8cfbf);
     for (const sx of [-1, 1]) {
       const px = GATE.x + sx * (GATE.hw + 0.24);
-      box(ps, pierH, ps, pier, px, pierH / 2, GARDEN.z0, { collide: true });
-      box(ps + 0.1, 0.08, ps + 0.1, pier, px, pierH + 0.04, GARDEN.z0);
+      const pb = box(ps, pierH, ps, pier, px, pierH / 2, GARDEN.z0, { collide: true });
+      const pc = box(ps + 0.1, 0.08, ps + 0.1, pier, px, pierH + 0.04, GARDEN.z0);
       const ball = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 12), pier); ball.position.set(px, pierH + 0.22, GARDEN.z0); ball.castShadow = true; g.add(ball);
+      props.place('garden_gate_pier', new THREE.Vector3(px, 0, GARDEN.z0), { rotY: sx > 0 ? Math.PI / 2 : 0, fit: { w: ps + 0.06, d: ps + 0.06, h: pierH + 0.38 }, fallback: [pb, pc, ball] });
     }
     const gp = new THREE.Group(); gp.position.set(GATE.x - GATE.hw, 0, GARDEN.z0 - 0.05); g.add(gp); gate.pivot = gp;
     const W = 2 * GATE.hw - 0.04, gateOak = new THREE.MeshStandardMaterial({ roughness: 0.7, map: grain([150, 118, 80], 61, [1, 1]) });
@@ -312,6 +333,8 @@ export function buildCottage(scene) {
     }
     for (const y of [0.25, 0.85]) gb(0.3, 0.035, 0.012, iron, 0.17, y, -0.06);   // strap hinges
     gb(0.1, 0.03, 0.02, iron, W - 0.06, 0.7, 0.05);   // latch
+    { const built = [...gp.children];   // the Tripo gate leaf replaces the stand-in: hinge edge (its -x side) on the pivot
+      modelFit('garden_gate_leaf', { w: W, h: 1.02, d: 0.09 }).then(wrap => { if (!wrap) return; wrap.position.x = W / 2; for (const b of built) b.visible = false; gp.add(wrap); }); }
     // gravel: from the stepping-stone path out through the gate to the lane
     const gravel = new THREE.MeshStandardMaterial({ color: 0xb3a68f, roughness: 1, map: canvasTex(128, 128, (c, w, h) => { c.fillStyle = '#b6a98f'; c.fillRect(0, 0, w, h); for (let i = 0; i < 1400; i++) { const v = 120 + r() * 90; c.fillStyle = `rgb(${v},${v - 8},${v - 22})`; c.fillRect(r() * w, r() * h, 2, 2); } }, { repeat: [1, 4] }) });
     const strip = (x0, z0, x1, z1, wd) => { const L = Math.hypot(x1 - x0, z1 - z0), m = new THREE.Mesh(new THREE.PlaneGeometry(wd, L), gravel); m.rotation.set(-Math.PI / 2, 0, Math.atan2(x1 - x0, z1 - z0) + Math.PI); m.position.set((x0 + x1) / 2, 0.008, (z0 + z1) / 2); m.receiveShadow = true; g.add(m); };
