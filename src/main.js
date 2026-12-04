@@ -502,7 +502,7 @@ function frame() {
     else if (lockOn && mv.lengthSq() > 0) harry.root.position.addScaledVector(mv.normalize(), hSpeed * dt * (harry.busy ? 0.3 : 1));
     else harry.root.position.addScaledVector(heading, hSpeed * dt * (harry.busy ? 0.3 : 1));
   }
-  if (!story.seatH) collide(harry.root.position);
+  if (!story.seatH && !story.spotSeat) collide(harry.root.position);
   if (lib.groundAt && !story.seatH) {   // stairs and the gallery: step up onto what is underfoot, fall onto what is below
     const p = harry.root.position, gy = lib.groundAt(p.x, p.z, p.y);
     if (gy >= p.y) { p.y = gy; hFallV = 0; } else { hFallV += 9.8 * dt; p.y = Math.max(gy, p.y - hFallV * dt); }
@@ -586,7 +586,7 @@ function frame() {
     if (l < 0.5 && l > 1e-4) dp.addScaledVector(sep.normalize(), (0.5 - l) * Math.min(1, dt * 6));
     separate(dp, bodies, 0.55);
   }
-  if (!story.seatD) collide(dp); if (!story.seatH) collide(hp);
+  if (!story.seatD) collide(dp); if (!story.seatH && !story.spotSeat) collide(hp);
   crowd?.update(dt, { heroes: [hp, dp] });
   // spell-struck students: a ring of sparks circling the head while dazed; Draco's interest fades after a few seconds
   npcQuipCool -= dt;

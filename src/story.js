@@ -5,7 +5,16 @@ export function createSchoolStory(g) {
   const { ui, harry, draco, dracoAI } = g;
   const S = { inFight: false, locked: true };
   const dist = () => harry.root.position.distanceTo(draco.root.position);
-  let ch = 'intro', talked = false, wandsOut = false;
+  let ch = 'intro', talked = false, wandsOut = false, spotLock = false;
+  const lines = arr => { let tt = 0; for (const [w, x, secs = 2.8] of arr) { setTimeout(() => ui.say(w, x, secs), tt * 1000); tt += secs + 0.3; } };
+  // things to do in the cloister before you find Draco (spots.js): look into the fountain, sit on a bench
+  const spots = createSpots(g, [
+    { at: new THREE.Vector3(0, 0, 2.75), face: Math.PI, label: 'Look', clip: 'look_window', from: 0.5, to: 5.5,
+      solo: [['Harry', 'Still no toad in there. Good.', 2.4]] },
+    { at: new THREE.Vector3(-4.2, 0, 13.36), face: Math.PI, label: 'Sit', sit: true, reach: 1.5,
+      solo: [['Harry', 'Five minutes before she finds me.', 2.6]] },
+  ], { lines, ok: () => ch === 'roam' && !g.cinema.active });
+  Object.defineProperty(S, 'spotSeat', { get: () => spots.seated });
   function talk() {
     if (talked) return; talked = true; ch = 'talk'; S.locked = true;
     if (wandsOut) { wandsOut = false; g.setWands(false); }   // away for the conversation (they were out if you cast while roaming)
@@ -48,12 +57,14 @@ export function createSchoolStory(g) {
     canCast() { return ch === 'roam'; },
     onCast() { if (!wandsOut) { wandsOut = true; g.setWands(true); } },
     onUnite() {}, onKnocked() {}, onRecovered() {},
-    onTalk() { if (ch === 'roam' && dist() < 3) talk(); },
+    onTalk() { if (ch === 'roam' && dist() < 3) { if (spots.busy) { harry.release(); } talk(); return; } spots.use(); },
     scoreText() { return ''; },
-    update() {
+    update(dt) {
+      const sp = spots.prompt(dt ?? 1 / 60);
+      if (spots.busy) { S.locked = true; spotLock = true; } else if (spotLock) { S.locked = false; spotLock = false; }
       if (ch !== 'roam') return;
       const d = dist();
-      ui.prompt(d < 3 ? '<b>E</b> Talk' : '');
+      ui.prompt(d < 3 ? '<b>E</b> Talk' : sp);
       if (d < 1.9) talk();
     },
   });
@@ -79,7 +90,7 @@ export function createCottageStory(g) {
   // own motion (motion/clips_v6.csv), and if Draco is near they talk about it. When Harry stands about, Draco wanders
   // off to one of them herself.
   const V3 = (x, z) => new THREE.Vector3(x, 0, z);
-  const armFront = new THREE.Vector3(-0.67, 0, -0.74);   // the armchair faces the hearth
+  const armFront = new THREE.Vector3(0.67, 0, 0.74);   // the way the armchair's seat faces (measured in game)
   const SPOTS = [
     { id: 'books', at: V3(-3.5, 1.6), face: -Math.PI / 2, label: 'Browse', clip: 'browse_shelf', from: 0.2, to: 4.8,
       solo: [['Harry', 'Half of these are hers. The other half are also hers.', 3.2]],
@@ -87,46 +98,13 @@ export function createCottageStory(g) {
     { id: 'window', at: V3(1.9, 3.3), face: 0, label: 'Look out', clip: 'look_window', from: 0.5, to: 6.5,
       solo: [['Harry', 'Mist\'s lifting off the fields.', 2.6]],
       both: [['Harry', 'Mist\'s lifting off the fields.', 2.4], ['Draco', 'Told you. Sun by ten.', 2.2]] },
-    { id: 'armchair', at: V3(2.4, -2.2).addScaledVector(armFront, 0.42), face: Math.atan2(armFront.x, armFront.z), label: 'Sit', sit: true,
+    { id: 'armchair', at: V3(2.4, -2.2).addScaledVector(armFront, 0.12), reach: 1.6, face: Math.atan2(armFront.x, armFront.z), label: 'Sit', sit: true,
       solo: [['Harry', 'Five minutes.', 1.8]],
       both: [['Harry', 'Five minutes.', 1.8], ['Draco', 'You said that yesterday. And the day before.', 2.8]] },
   ];
-  let doing = null, idleT = 0, dracoAmbient = null, pushed = false;
-  function spotNear() { return SPOTS.find(sp => near(hp(), sp.at, 1.3)) ?? null; }
-  function useSpot(sp) {
-    doing = { sp, t: 0 }; S.locked = true;
-    harry.root.position.lerp(sp.at, 0.6); harry.root.rotation.y = sp.face;
-    if (sp.sit) harry.gesture(['sit_down_a', 'sit_talk_a'], { from: 0.2, hold: true });
-    else harry.gesture(sp.clip, { from: sp.from, to: sp.to });
-    lines(near(hp(), dp(), 5) ? sp.both : sp.solo);
-  }
-  function updateSpots(dt, free) {
-    if (doing) {
-      doing.t += dt;
-      const sp = doing.sp, len = sp.sit ? Infinity : sp.to - sp.from;
-      // sitting lasts until you move; the rest end with their motion
-      const moving = ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some(k => g.keyDown?.(k));
-      if (doing.t > len || (sp.sit && doing.t > 1.2 && moving)) { if (sp.sit) harry.release(); doing = null; S.locked = false; }
-      return '';
-    }
-    if (!free) return '';
-    const sp = spotNear();
-    // Draco's own little things when Harry's been standing about a while (and she isn't busy with the story)
-    idleT = harry.speed < 0.05 ? idleT + dt : 0;
-    if (!dracoAmbient && idleT > 7 && dracoAI.mode === 'follow' && Math.random() < dt * 0.3) {
-      const opts = SPOTS.filter(x => !x.sit && !near(hp(), x.at, 2));
-      const pick = opts[Math.floor(Math.random() * opts.length)];
-      if (pick) { dracoAmbient = { sp: pick, t: 0, stage: 'go' }; dracoAI.mode = 'goto'; dracoAI.goal.copy(pick.at); }
-    }
-    if (dracoAmbient) {
-      const a = dracoAmbient; a.t += dt;
-      if (a.stage === 'go' && (near(dp(), a.sp.at, 0.5) || (dracoAI.arrived && a.t > 1)) ) { a.stage = 'do'; a.t = 0; dracoAI.mode = 'hold'; draco.root.rotation.y = a.sp.face; draco.gesture(a.sp.clip, { from: a.sp.from, to: a.sp.to }); }
-      else if (a.stage === 'do' && a.t > a.sp.to - a.sp.from) { dracoAmbient = null; dracoAI.mode = 'follow'; }
-      else if (a.stage === 'go' && a.t > 15) { dracoAmbient = null; dracoAI.mode = 'follow'; }
-      if (harry.speed > 0.5 && a.stage === 'go') { dracoAmbient = null; dracoAI.mode = 'follow'; }
-    }
-    return sp ? `<b>E</b> ${sp.label}` : '';
-  }
+  let pushed = false, spotLock = false;
+  const spots = createSpots(g, SPOTS, { lines, ambient: true, ok: () => !S.locked && !g.cinema.active && !watering && !queue.length });
+  Object.defineProperty(S, 'spotSeat', { get: () => spots.seated });
   // the door: whoever walks up to it puts a hand out to push it as it swings
   function updateDoor() {
     const dm = lib.door?.mid; if (!dm) return;
@@ -318,8 +296,7 @@ export function createCottageStory(g) {
         watering = { bed, t: 0 }; return;
       }
       if (ch === 'bench' && near(hp(), lib.bench.pos, 1.8)) { go('final'); return; }
-      const sp = !S.locked && !doing ? spotNear() : null;
-      if (sp) useSpot(sp);
+      spots.use();
     },
     scoreText() { return ''; },
     update(dt) {
@@ -331,7 +308,8 @@ export function createCottageStory(g) {
       if (ch === 'water' && !hCan && near(hp(), lib.canSpot, 1.6)) p = '<b>E</b> Take';
       if (ch === 'water' && hCan && !watering && nextHarryBed() && near(hp(), nextHarryBed().pos, 1.5)) p = '<b>E</b> Water';
       if (ch === 'bench' && near(hp(), lib.bench.pos, 1.8)) p = '<b>E</b> Sit';
-      const sp = updateSpots(dt, !S.locked && !g.cinema.active && !watering && !queue.length);
+      const sp = spots.prompt(dt);
+      if (spots.busy) { S.locked = true; spotLock = true; } else if (spotLock) { S.locked = false; spotLock = false; }
       if (!p) p = sp;
       updateDoor();
       ui.prompt(p);
@@ -377,6 +355,7 @@ export function createCottageStory(g) {
 // Chapter flow for the Night Library: intro -> demo -> practice (3 flick wisps) -> strong (great ring) -> praise ->
 // rumble -> fight (shadow wyrm) -> finale (united spell, Q) -> dawn -> end card. All dialogue is original.
 import * as THREE from 'three';
+import { createSpots } from './spots.js';
 import { SPELLS } from './magic.js';
 
 export function createStory(g) {
@@ -397,6 +376,23 @@ export function createStory(g) {
     if (gesture) c.gesture(gesture);
   }
   const near = () => harry.root.position.distanceTo(draco.root.position) < 2.8;
+  // things to do between the lessons (spots.js): the shelves, the stacks, the gallery rail, a book at a table
+  const LV = (x, y, z) => new THREE.Vector3(x, y, z);
+  const spots = createSpots(g, [
+    { at: LV(-18.35, 0, 2), face: -Math.PI / 2, label: 'Browse', clip: 'browse_shelf', from: 0.2, to: 4.8,
+      solo: [['Harry', 'Advanced Charm Theory. That explains a lot.', 2.8]],
+      both: [['Harry', 'Advanced Charm Theory. That explains a lot.', 2.6], ['Draco', 'Put it back, Potter. You\'ll only set it on fire.', 2.8], ['Harry', 'Once. It was one time.', 2.0]] },
+    { at: LV(-7.5, 0, -4.7), face: Math.PI, label: 'Browse', clip: 'browse_shelf', from: 0.2, to: 4.8,
+      solo: [['Harry', 'Someone\'s written rude notes in the margins.', 2.8]],
+      both: [['Harry', 'Someone\'s written rude notes in the margins.', 2.6], ['Draco', 'Those are mine. Keep reading.', 2.4]] },
+    { at: LV(2, 5.2, 13.3), face: Math.PI, label: 'Look out', clip: 'look_window', from: 0.5, to: 6.5,
+      solo: [['Harry', 'You can see the whole library from up here.', 2.8]] },
+    { at: LV(-6.05, 0, 2.6), face: Math.PI / 2, label: 'Read', clip: 'read_book', from: 0.3, to: 7.8, loop: true, book: true,
+      solo: [['Harry', 'Wand movements for beginners. Chapter one: don\'t.', 3.0]],
+      both: [['Harry', 'Wand movements for beginners. Chapter one: don\'t.', 2.8], ['Draco', 'Honestly? Good advice.', 2.0]] },
+  ], { lines, ok: () => (ch === 'practice' || ch === 'strong') && !g.cinema.active && !queue.length });
+  Object.defineProperty(S, 'spotSeat', { get: () => spots.seated });
+  let spotLock = false;
 
   const ENTER = {
     intro() {
@@ -503,8 +499,9 @@ export function createStory(g) {
     canCast() { return !g.cinema.active && !['end', 'demo', 'intro', 'praise', 'dawn'].includes(ch) && !(ch === 'finale' && united); },
     onCast() {},
     onTalk() {
-      if (!near()) return;
       if (S.inFight || g.cinema.active) return;
+      if (spots.use()) return;
+      if (!near()) return;
       const idle = [['Draco', 'Loose wrist. Finish high.'], ['Draco', 'Set the shelves on fire and I\'m telling the librarian.'], ['Draco', 'Stop staring. Practise.']];
       const [w, x] = idle[talkIdx++ % idle.length]; ui.say(w, x, 3);
     },
@@ -532,7 +529,8 @@ export function createStory(g) {
     update(dt) {
       t += dt;
       stepQueue(dt);
-      ui.prompt('');
+      ui.prompt(spots.prompt(dt));
+      if (spots.busy) { S.locked = true; spotLock = true; } else if (spotLock) { S.locked = false; spotLock = false; }
       if (ch === 'rumble') {
         if (Math.random() < dt * 6) magic.addShake(0.05 + 0.1 * Math.min(1, t / 2.5));
         if (t > 2.6 && !S._emerged) { S._emerged = true; wyrm.emerge(); magic.addShake(0.35); }
