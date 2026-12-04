@@ -135,7 +135,7 @@ export async function createCrowd(scene, lib, { kinds = ['npc_student_a', 'npc_s
   // step a standing student back from shelves / walls until a reach in front of them is clear
   function standClear(root) {
     const fwd = new THREE.Vector3(Math.sin(root.rotation.y), 0, Math.cos(root.rotation.y)), p = root.position;
-    const inBox = q => lib.colliders.some(c => (c.y1 ?? 5) > 0.7 && q.x > c.x0 - 0.1 && q.x < c.x1 + 0.1 && q.z > c.z0 - 0.1 && q.z < c.z1 + 0.1);
+    const inBox = q => lib.colliders.some(c => (c.y1 ?? 5) > 0.7 && !(c.y0 > 1) && q.x > c.x0 - 0.1 && q.x < c.x1 + 0.1 && q.z > c.z0 - 0.1 && q.z < c.z1 + 0.1);
     for (let k = 0; k < 14; k++) {
       const probe = p.clone().addScaledVector(fwd, 0.62);
       if (!inBox(probe) && !inBox(p.clone().addScaledVector(fwd, 0.3))) break;
@@ -200,7 +200,7 @@ export async function createCrowd(scene, lib, { kinds = ['npc_student_a', 'npc_s
     }
     // feel ahead for colliders: if the next step is inside a box, slide sideways
     const ahead = p.clone().addScaledVector(d, 0.7);
-    for (const c of lib.colliders) if (ahead.x > c.x0 - 0.3 && ahead.x < c.x1 + 0.3 && ahead.z > c.z0 - 0.3 && ahead.z < c.z1 + 0.3 && (c.y1 ?? 5) > 0.3) {
+    for (const c of lib.colliders) if (ahead.x > c.x0 - 0.3 && ahead.x < c.x1 + 0.3 && ahead.z > c.z0 - 0.3 && ahead.z < c.z1 + 0.3 && (c.y1 ?? 5) > 0.3 && !(c.y0 > 1)) {
       const cx = (c.x0 + c.x1) / 2, cz = (c.z0 + c.z1) / 2, out = new THREE.Vector3(p.x - cx, 0, p.z - cz).normalize();
       d.add(new THREE.Vector3(-out.z, 0, out.x).multiplyScalar(Math.sign(d.x * -out.z + d.z * out.x) || 1)).addScaledVector(out, 0.5);
     }
@@ -217,7 +217,7 @@ export async function createCrowd(scene, lib, { kinds = ['npc_student_a', 'npc_s
   }
   function pushOut(p, r = 0.26) {
     for (const c of lib.colliders) {
-      if ((c.y1 ?? 5) < 0.25) continue;
+      if ((c.y1 ?? 5) < 0.25 || c.y0 > 1) continue;   // (boxes up on a gallery are not in a walker's way)
       const cx = THREE.MathUtils.clamp(p.x, c.x0, c.x1), cz = THREE.MathUtils.clamp(p.z, c.z0, c.z1);
       const dx = p.x - cx, dz = p.z - cz, d2 = dx * dx + dz * dz;
       if (d2 < r * r && d2 > 1e-8) { const d = Math.sqrt(d2), k = (r - d) / d; p.x += dx * k; p.z += dz * k; }

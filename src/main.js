@@ -142,7 +142,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyF') cast(keys.has('ShiftLeft') || keys.has('ShiftRight') ? 'strong' : 'flick');
   if (e.code === 'KeyE') story.onTalk();
   if (e.code === 'Space') { e.preventDefault(); dodge(); }
-  if (e.code === 'KeyQ') story.onUnite();
+  if (e.code === 'KeyQ' && knocked < 0) story.onUnite();
 });
 addEventListener('keyup', e => keys.delete(e.code));
 let yaw = LEVEL === 'cottage' ? Math.PI : 0, pitch = 0.18, dist = 3.4, drag = null;
@@ -160,6 +160,8 @@ function collide(p, r = 0.28) {
   const b = lib.bounds;
   p.x = THREE.MathUtils.clamp(p.x, b.x0 + r, b.x1 - r); p.z = THREE.MathUtils.clamp(p.z, b.z0 + r, b.z1 - r);
   for (const c of lib.colliders) {
+    // levels: a box under your feet (up on a gallery) or wholly above your head doesn't stop you
+    if ((p.y > 0.5 && c.y1 != null && p.y > c.y1 - 0.35) || (c.y0 != null && p.y + 1.7 < c.y0)) continue;
     const cx = THREE.MathUtils.clamp(p.x, c.x0, c.x1), cz = THREE.MathUtils.clamp(p.z, c.z0, c.z1);
     const dx = p.x - cx, dz = p.z - cz, d2 = dx * dx + dz * dz;
     if (d2 < r * r) {
@@ -293,6 +295,7 @@ function cast(kind) {
 
 // ------------------------------------------------------------------ hearts, dodging, knock-downs
 const MAX_HEARTS = 5;
+let hFallV = 0;
 let hearts = MAX_HEARTS, invuln = 0, dodgeT = -1, dodgeDir = new THREE.Vector3(), dodgeCool = 0, hurt = 0, knocked = -1;
 ui.hearts(hearts, MAX_HEARTS);
 if (LEVEL !== 'library') $('hearts').style.display = 'none';
@@ -446,6 +449,10 @@ function frame() {
     else harry.root.position.addScaledVector(heading, hSpeed * dt * (harry.busy ? 0.3 : 1));
   }
   if (!story.seatH) collide(harry.root.position);
+  if (lib.groundAt && !story.seatH) {   // stairs and the gallery: step up onto what is underfoot, fall onto what is below
+    const p = harry.root.position, gy = lib.groundAt(p.x, p.z, p.y);
+    if (gy >= p.y) { p.y = gy; hFallV = 0; } else { hFallV += 9.8 * dt; p.y = Math.max(gy, p.y - hFallV * dt); }
+  }
   harry.ctx = livingCtx(harry, 'h', dt, hSpeed);
   harry.update(dt, harry.busy ? 0 : hSpeed);
   updateCaster(hc, dt);

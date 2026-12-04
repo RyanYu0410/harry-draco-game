@@ -88,7 +88,7 @@ function makeMaterials() {
 }
 
 // ------------------------------------------------------------------ pieces
-const colliders = [], camBlockers = [];   // camBlockers: camera-only boxes (the gallery floor overhead)
+const colliders = [], camBlockers = [], floors = [], ramps = [], navBlockers = [];   // camBlockers: camera-only boxes (the gallery floor overhead)
 function box(g, w, h, d, mat, x, y, z, { cast = true, receive = true, collide = false } = {}) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
   m.position.set(x, y, z); m.castShadow = cast; m.receiveShadow = receive; g.add(m);
@@ -125,7 +125,7 @@ function shelfUnit(g, x, z, rotY, books, r, y0 = 0) {
   // collider in world XZ
   const c = Math.abs(Math.cos(rotY)), s = Math.abs(Math.sin(rotY));
   const hx = (w / 2) * c + (d / 2) * s, hz = (w / 2) * s + (d / 2) * c;
-  if (!y0) colliders.push({ x0: x - hx, x1: x + hx, z0: z - hz, z1: z + hz, y1: h + 0.16 });
+  colliders.push({ x0: x - hx, x1: x + hx, z0: z - hz, z1: z + hz, y1: y0 + h + 0.16, ...(y0 ? { y0 } : {}) });
 }
 function flushBooks(g, books) {
   bookGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -294,27 +294,73 @@ export function buildLibrary(scene) {
   for (const x of southX) shelfUnit(g, x, wallZ, Math.PI, books, r);
   // free-standing stacks: two rows of back-to-back cases each side of a wide central nave, a walk under the windows
   for (const x of [-14.1, -10.8, -7.5, 7.5, 10.8, 14.1]) for (const z of [-5.6, -9.4]) { shelfUnit(g, x, z, 0, books, r); shelfUnit(g, x, z - 0.58, Math.PI, books, r); }
-  // the gallery: an oak walkway at GAL round the east, west and south walls with a second tier of cases and a rail
-  { const gd = 1.5, slab = 0.22, gx = W / 2 - WR, gz = D / 2 - WR;
+  // the gallery: an oak walkway at GAL round the east, west and south walls with a second tier of cases and a rail,
+  // reached by a stone stair on each side (running up beside the gallery's edge from the south end of the nave)
+  { const gd = 1.5, slab = 0.22, gx = W / 2 - WR, gz = D / 2 - WR, ge = gx - gd;   // ge: |x| of the gallery's inner edge
     const runs = [   // [x0, x1, z0, z1] of each walkway slab
-      [-gx, -gx + gd, -D / 2 + WR, gz], [gx - gd, gx, -D / 2 + WR, gz], [-gx + gd, gx - gd, gz - gd, gz]];
+      [-gx, -ge, -D / 2 + WR, gz], [ge, gx, -D / 2 + WR, gz], [-ge, ge, gz - gd, gz]];
     for (const [x0, x1, z0, z1] of runs) {
       box(g, x1 - x0, slab, z1 - z0, M.oak, (x0 + x1) / 2, GAL - slab / 2, (z0 + z1) / 2);
       camBlockers.push({ x0, x1, z0, z1, y0: GAL - slab, y1: GAL });
+      floors.push({ x0, x1, z0, z1, y: GAL });
     }
-    // fascia and rail on the open edges, brackets under the slab
-    const rail = (x0, z0, x1, z1) => {
+    // fascia and rail on the open edges, brackets under the slab; the rail is a collider only up on the gallery
+    const rail = (x0, z0, x1, z1, { fascia = true } = {}) => {
       const L = Math.hypot(x1 - x0, z1 - z0), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, along = Math.abs(x1 - x0) > Math.abs(z1 - z0);
       const bx = (w, h, y) => box(g, along ? L : w, h, along ? w : L, M.oakDark, cx, y, cz, { cast: false });
-      bx(0.12, 0.32, GAL - 0.16); bx(0.09, 0.07, GAL + 1.0); bx(0.05, 0.04, GAL + 0.55);
-      const n = Math.round(L / 0.45);
+      if (fascia) bx(0.12, 0.32, GAL - 0.16);
+      bx(0.09, 0.07, GAL + 1.0); bx(0.05, 0.04, GAL + 0.55);
+      const n = Math.max(1, Math.round(L / 0.45));
       for (let i = 0; i <= n; i++) { const t = i / n; box(g, 0.05, 1.0, 0.05, M.oakDark, x0 + (x1 - x0) * t, GAL + 0.5, z0 + (z1 - z0) * t, { cast: false }); }
-      const nb = Math.round(L / 2);
-      for (let i = 0; i <= nb; i++) { const t = i / nb; box(g, 0.16, 0.6, 0.16, M.oak, x0 + (x1 - x0) * t, GAL - 0.52, z0 + (z1 - z0) * t, { cast: false }); }
+      if (fascia) { const nb = Math.round(L / 2); for (let i = 0; i <= nb; i++) { const t = i / nb; box(g, 0.16, 0.6, 0.16, M.oak, x0 + (x1 - x0) * t, GAL - 0.52, z0 + (z1 - z0) * t, { cast: false }); } }
+      colliders.push({ x0: Math.min(x0, x1) - 0.05, x1: Math.max(x0, x1) + 0.05, z0: Math.min(z0, z1) - 0.05, z1: Math.max(z0, z1) + 0.05, y0: GAL - 0.4, y1: GAL + 1.1 });
     };
-    rail(-gx + gd, -D / 2 + WR + 0.05, -gx + gd, gz - gd); rail(gx - gd, -D / 2 + WR + 0.05, gx - gd, gz - gd); rail(-gx + gd, gz - gd, gx - gd, gz - gd);
-    // oak posts carrying the gallery down to the floor at its corners and every other case gap
-    for (const [x, z] of [[-gx + gd, gz - gd], [gx - gd, gz - gd], [-gx + gd, -D / 2 + WR + 0.1], [gx - gd, -D / 2 + WR + 0.1], [-gx + gd, -2], [gx - gd, -2], [-gx + gd, 6], [gx - gd, 6]])
+    // stairs: 1.4 m wide, bottom step at the south end (z = ST.z1), climbing north to a landing level with the gallery
+    const ST = { w: 1.4, z1: 12.3, z0: 3.7, land: 1.4 }, risers = 29, run = (ST.z1 - ST.z0) / risers, rise = GAL / risers;
+    for (const sx of [-1, 1]) {
+      const xa = sx * (ge - 0.19), xb = xa - sx * ST.w, x0 = Math.min(xa, xb), x1 = Math.max(xa, xb), cx = (x0 + x1) / 2;   // stair x span (clear of the gallery posts)
+      for (let i = 0; i < risers; i++) {   // open oak treads (riser block under each) between two sloped stringers
+        const h = (i + 1) * rise, zc = ST.z1 - (i + 0.5) * run, th = Math.min(h, rise + 0.1);
+        box(g, ST.w - 0.1, th, run + 0.01, M.oakDark, cx, h - th / 2, zc);
+        box(g, ST.w - 0.06, 0.04, run + 0.04, M.oak, cx, h - 0.02, zc + 0.015, { cast: false });
+      }
+      const sl = Math.hypot(ST.z1 - ST.z0, GAL), ang = Math.atan2(GAL, ST.z1 - ST.z0);
+      for (const ex of [x0 + 0.04, x1 - 0.04]) {
+        const sg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.42, sl), M.oak);
+        sg.position.set(ex, GAL / 2 - 0.05, (ST.z0 + ST.z1) / 2); sg.rotation.x = ang; sg.castShadow = sg.receiveShadow = true; g.add(sg);
+      }
+      // landing, from the stair top across to the gallery edge, on a stone pier
+      const lx0 = sx < 0 ? -ge - 0.02 : x0, lx1 = sx < 0 ? x1 : ge + 0.02, lz0 = ST.z0 - ST.land;
+      box(g, lx1 - lx0, 0.3, ST.land, M.oakDark, (lx0 + lx1) / 2, GAL - 0.15, (lz0 + ST.z0) / 2);
+      for (const px of [lx0 + 0.12, lx1 - 0.12]) for (const pz of [lz0 + 0.12, ST.z0 - 0.12]) box(g, 0.2, GAL - 0.3, 0.2, M.oakDark, px, (GAL - 0.3) / 2, pz);
+      for (const pz of [ST.z0 + 2.9, ST.z0 + 5.8]) for (const px of [x0 + 0.1, x1 - 0.1]) { const ph = GAL * (ST.z1 - pz) / (ST.z1 - ST.z0) - 0.35; box(g, 0.16, ph, 0.16, M.oakDark, px, ph / 2, pz); }
+      box(g, lx1 - lx0 + 0.04, 0.05, ST.land + 0.02, M.oak, (lx0 + lx1) / 2, GAL - 0.025, (lz0 + ST.z0) / 2, { cast: false });
+      floors.push({ x0: lx0, x1: lx1, z0: lz0, z1: ST.z0, y: GAL });
+      ramps.push({ x0, x1, z0: ST.z0, z1: ST.z1 });
+      navBlockers.push({ x0: Math.min(lx0, x0), x1: Math.max(lx1, x1), z0: lz0, z1: ST.z1 });
+      // balustrade on the open (nave) side, rising with the steps, and a rail round the landing's open sides
+      const xo = sx < 0 ? x1 : x0, xw = sx < 0 ? x0 : x1;   // open side, wall side
+      const n = 22, rl = (ST.z1 - ST.z0);
+      for (let i = 0; i <= n; i++) { const z = ST.z1 - (i / n) * rl, h = GAL * (i / n); box(g, 0.05, 0.95, 0.05, M.oakDark, xo, h + 0.48, z, { cast: false }); }
+      const hr = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.07, Math.hypot(rl, GAL)), M.oakDark);
+      hr.position.set(xo, GAL / 2 + 0.98, (ST.z0 + ST.z1) / 2); hr.rotation.x = Math.atan2(GAL, rl); g.add(hr);
+      box(g, 0.14, 1.2, 0.14, M.oak, xo, 0.6, ST.z1 - 0.05);   // newel post
+      // stair sides: walls for anyone on the floor, rails for whoever is on the steps
+      colliders.push({ x0: xo - 0.06, x1: xo + 0.06, z0: lz0, z1: ST.z1, y1: GAL + 1.1 });
+      colliders.push({ x0: xw - 0.06, x1: xw + 0.06, z0: ST.z0, z1: ST.z1, y1: GAL + 1.1 });
+      colliders.push({ x0: Math.min(lx0, xw) - 0.06, x1: Math.max(lx1, xw) + 0.06, z0: lz0, z1: ST.z0, y1: GAL - 0.3 });   // the landing pier
+      colliders.push({ x0: lx0, x1: lx1, z0: lz0 - 0.06, z1: lz0 + 0.06, y1: GAL + 1.1 });   // landing's north edge
+      rail(xo, lz0, xo, ST.z0, { fascia: false }); rail(lx0, lz0, lx1, lz0, { fascia: false });
+    }
+    // gallery rails, with a gap where each landing meets the walkway
+    const gapZ0 = ST.z0 - ST.land, gapZ1 = ST.z0;
+    for (const sx of [-1, 1]) {
+      rail(sx * ge, -D / 2 + WR + 0.05, sx * ge, gapZ0);
+      rail(sx * ge, gapZ1, sx * ge, gz - gd);
+    }
+    rail(-ge, gz - gd, ge, gz - gd);
+    // oak posts carrying the gallery down to the floor at its corners and between the cases
+    for (const [x, z] of [[-ge, gz - gd], [ge, gz - gd], [-ge, -D / 2 + WR + 0.1], [ge, -D / 2 + WR + 0.1], [-ge, -2], [ge, -2], [-ge, 6], [ge, 6]])
       box(g, 0.26, GAL - 0.22, 0.26, M.oakDark, x, (GAL - 0.22) / 2, z, { collide: true });
     for (const z of sideZ) { shelfUnit(g, -wallX, z, Math.PI / 2, books, r, GAL); shelfUnit(g, wallX, z, -Math.PI / 2, books, r, GAL); }
     for (const x of southX) shelfUnit(g, x, wallZ, Math.PI, books, r, GAL);
@@ -412,7 +458,15 @@ export function buildLibrary(scene) {
 
   console.info(`[library] ${nBooks} books, ${flames.length} candles, ${colliders.length} colliders`);
   return {
-    colliders, camBlockers,
+    colliders, camBlockers, navBlockers,
+    // height of the floor under (x, z) for someone at height y: the gallery and landings, the stair ramps, else the stone
+    // floor. Only surfaces no more than a step above y count, so walking under the gallery stays on the ground.
+    groundAt(x, z, y) {
+      let h = 0;
+      for (const f of floors) if (x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1 && f.y <= y + 0.6) h = Math.max(h, f.y);
+      for (const s of ramps) if (x >= s.x0 - 0.1 && x <= s.x1 + 0.1 && z >= s.z0 && z <= s.z1) { const sh = GAL * (s.z1 - z) / (s.z1 - s.z0); if (sh <= y + 0.6) h = Math.max(h, sh); }
+      return h;
+    },
     bounds: { x0: -W / 2 + WR + 0.1, x1: W / 2 - WR - 0.1, z0: -D / 2 + WR + 0.1, z1: D / 2 - WR - 0.1 },
     spawn: new THREE.Vector3(0, 0, 6.5),
     tables: TABLES.map(([x, z]) => new THREE.Vector3(x, 0, z)),

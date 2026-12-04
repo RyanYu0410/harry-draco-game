@@ -423,18 +423,22 @@ export function createStory(g) {
       const [w, x] = idle[talkIdx++ % idle.length]; ui.say(w, x, 3);
     },
     onUnite() {
-      if (ch !== 'finale' || united) return;
+      if (ch !== 'finale' || united || hc.knocked || g.cinema.active) return;
+      // Q wins over a cast already under way (mashing F when the wyrm weakens used to swallow Q and lock casting)
+      hc.t = -1; dc.t = -1; hc.wand.charge = 0; dc.wand.charge = 0;
+      const heartPos = () => [...magic.targets][0].pos();
+      if (!startCast(hc, 'strong', 'united', heartPos, () => {
+        // the two spells braid into one: launched between the wand tips, homing on the heart so the wyrm's sway can't dodge it
+        const from = hc.wand.tipPos().lerp(dc.wand.tipPos(), 0.5);
+        magic.fire('united', hc.wand, heartPos(), { from, assist: 0, home: heartPos });
+        magic.burst(hc.wand.tipPos(), 'strong', 0.6); magic.burst(dc.wand.tipPos(), 'draco', 0.6);
+      })) return;
       united = true;
+      startCast(dc, 'strong', 'draco', heartPos, () => {});
       ui.objective('');
       ui.say('Draco', 'Now!', 1.6);
-      startCast(dc, 'strong', 'draco', () => wyrm.S.headPos, () => {});
-      startCast(hc, 'strong', 'united', () => wyrm.S.headPos, () => {
-        // the two spells braid into one: launched between the wand tips, straight at the heart
-        const from = hc.wand.tipPos().lerp(dc.wand.tipPos(), 0.5);
-        const heart = [...magic.targets][0].pos();
-        magic.fire('united', hc.wand, heart, { from, assist: 0 });
-        magic.burst(hc.wand.tipPos(), 'strong', 0.6); magic.burst(dc.wand.tipPos(), 'draco', 0.6);
-      });
+      // safety net: if the wyrm somehow survives (the spell cut short by a knock-down), Q works again
+      setTimeout(() => { if (ch === 'finale' && wyrm.S.state === 'weakened') { united = false; ui.objective('Press <b>Q</b> &nbsp;&mdash;cast together with Draco'); } }, 4500);
     },
     onKnocked() { ui.say('Draco', 'Potter, get up! I\'m not doing this alone!', 2.6); },
     onRecovered() { g.heal(); },

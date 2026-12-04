@@ -207,7 +207,7 @@ export function createMagic(scene, { colliders, bounds, wispSpots }) {
     get hits() { return hits; },
     addShake(s) { shake = Math.max(shake, s); },
     // fire a spell from a wand toward aimPoint; a light aim-assist bends toward the nearest live wisp/target within 15 deg
-    fire(kind, wand, aimPoint, { assist = 15, from = null } = {}) {
+    fire(kind, wand, aimPoint, { assist = 15, from = null, home = null } = {}) {   // home: () => Vector3, a point the bolt steers onto
       const S = SPELLS[kind];
       from = from || wand.tipPos();
       const dir = aimPoint.clone().sub(from).normalize();
@@ -222,7 +222,7 @@ export function createMagic(scene, { colliders, bounds, wispSpots }) {
       core.scale.setScalar(S.size * 3.2); core.position.copy(from); scene.add(core);
       const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: S.glow, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.7 }));
       halo.scale.setScalar(2.8); core.add(halo);
-      bolts.push({ kind, pos: from.clone(), origin: from.clone(), vel: dir.multiplyScalar(S.speed), core, light, t: 0 });
+      bolts.push({ kind, pos: from.clone(), origin: from.clone(), vel: dir.multiplyScalar(S.speed), core, light, t: 0, home });
       for (let i = 0; i < 30; i++) { col.set(S.core); P.emit(from, randDir().multiplyScalar(1.5).addScaledVector(dir, 2), col, { life: 0.25 + Math.random() * 0.3, size: 0.025, drag: 4, grav: 0 }); }
       flashAt(from, S.glow, S.flash * 0.35);
     },
@@ -241,6 +241,7 @@ export function createMagic(scene, { colliders, bounds, wispSpots }) {
         const b = bolts[i], BS = SPELLS[b.kind];
         b.t += dt;
         const prev = b.pos.clone();
+        if (b.home) { const want = b.home().sub(b.pos).normalize().multiplyScalar(b.vel.length()); b.vel.lerp(want, 1 - Math.exp(-dt * 10)); }   // a homing spell can't miss a moving target
         b.pos.addScaledVector(b.vel, dt);
         b.core.position.copy(b.pos); b.light.position.copy(b.pos);
         b.core.material.rotation += dt * 8;

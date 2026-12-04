@@ -10,7 +10,8 @@ export function createNav(lib, { cell = 0.2, radius = 0.34 } = {}) {
   const blocked = new Uint8Array(W * H);
   const cx = i => b.x0 + (i + 0.5) * cell, cz = j => b.z0 + (j + 0.5) * cell;
   // exactly what main.js collide() pushes against (low kerbs and flower beds too, or the path runs into them)
-  const solid = lib.colliders || [];
+  // ground level only: boxes up on a gallery don't block, and navBlockers (a stair's footprint) keep the AI off the stairs
+  const solid = (lib.colliders || []).filter(c => !(c.y0 > 1)).concat(lib.navBlockers ?? []);
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     const x = cx(i), z = cz(j);
     if (x < b.x0 + radius || x > b.x1 - radius || z < b.z0 + radius || z > b.z1 - radius) { blocked[j * W + i] = 1; continue; }
