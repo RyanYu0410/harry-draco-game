@@ -260,8 +260,11 @@ export async function loadCharacter(url, { idle = ['idle_calm', 'look_around'], 
         wy = Math.atan2(new THREE.Vector3().crossVectors(fwd, flat).y, fwd.dot(flat));
         wp = Math.atan2(d.y, Math.hypot(d.x, d.z));
       }
-      wy = THREE.MathUtils.clamp(wy, -1.1, 1.1); wp = THREE.MathUtils.clamp(wp, -0.45, 0.4);
-      if (Math.abs(wy) > 1.05) wy *= 0.6;   // too far behind: don't strain
+      // seated side by side the other is ~90 degrees round: turn that far (shoulders help, see below); standing, a
+      // target that far behind gets only a glance
+      const seat = !!oneShot?.hold, lim = seat ? 1.45 : 1.1;
+      wy = THREE.MathUtils.clamp(wy, -lim, lim); wp = THREE.MathUtils.clamp(wp, -0.45, seat ? 0.15 : 0.4);
+      if (!seat && Math.abs(wy) > 1.05) wy *= 0.6;   // too far behind: don't strain
     }
     const k = 1 - Math.exp(-dt * 5);
     live.yaw += (wy - live.yaw) * k; live.pitch += (wp - live.pitch) * k;
@@ -284,21 +287,19 @@ export async function loadCharacter(url, { idle = ['idle_calm', 'look_around'], 
     // posture correction: some retargeted clips (notably on the adult rigs) leave the chest/head tipped back.
     // Measure the chest (Spine2->Neck) and head (Head->HeadTop) tilt against the body's forward and pull most of it
     // back toward upright; gestures keep more of their own attitude.
-    const keep = oneShot ? 0.55 : 0.25;   // fraction of the clip's tilt we keep
+    const keep = oneShot ? (oneShot.hold ? 0.2 : 0.55) : 0.25;   // fraction of the clip's tilt we keep (a seat: little, those clips gaze up)
     // pitch (radians, + = pointing up) of a bone's rest-forward axis in the current pose
     const pitchOf = n => { const b = bone(n); if (!b || !restFwd[n]) return 0; const f = restFwd[n].clone().applyQuaternion(b.getWorldQuaternion(new THREE.Quaternion())); return Math.asin(THREE.MathUtils.clamp(f.y, -1, 1)); };
     // waist then chest: level a backward lean (only the part beyond ~3-4 degrees, so natural posture stays)
-    // a held pose (sitting) keeps its own attitude: correcting it against itself every frame made the head swing
-    // to and fro by up to 50 degrees, so only the look-at (eased) and breathing apply on top of it
-    const held = !!oneShot?.hold;
-    const waistUp = held ? 0 : pitchOf('Spine1');
+    const waistUp = pitchOf('Spine1');
     if (spine && waistUp > 0.05) { turnWorld(spine, right, (waistUp - 0.05) * (1 - keep)); model.updateMatrixWorld(true); }
-    const chestUp = held ? 0 : pitchOf('Spine2');
+    const chestUp = pitchOf('Spine2');
     if (spine2 && chestUp > 0.07) turnWorld(spine2, right, (chestUp - 0.07) * (1 - keep));
+    if (oneShot?.hold && spine2) { turnWorld(spine2, UPv, live.yaw * 0.25); model.updateMatrixWorld(true); }   // turn the shoulders a little toward them
     turnWorld(neck, UPv, live.yaw * 0.4); turnWorld(neck, right, -live.pitch * 0.35);
     model.updateMatrixWorld(true);
     // head: level the face (look-at pitch is added on top), keep a fraction of the clip's own up/down
-    const faceUp = held ? 0 : pitchOf('Head');
+    const faceUp = pitchOf('Head');
     const headFix = faceUp * (1 - keep);
     turnWorld(headB, UPv, live.yaw * 0.6); turnWorld(headB, right, headFix - (live.pitch * 0.65 + nod)); turnWorld(headB, fwd, tilt);
   }
@@ -471,6 +472,13 @@ export async function loadCharacter(url, { idle = ['idle_calm', 'look_around'], 
         o.w = Math.min(fadeIn, fadeOut);
         o.act.setEffectiveWeight(o.w);
         if (!o.hold && o.t >= o.end) { o.act.stop(); oneShot = null; }
+        // a held one-shot that reached its last frame stays live there (not paused by the clamp): a paused action
+        // stops re-applying its pose, and the posture layer's corrections then piled up frame after frame (the head
+        // of a seated character swung to and fro by up to 50 degrees)
+        else if (o.hold && o.act.loop === THREE.LoopOnce) {
+          const d = o.act.getClip().duration;
+          if (o.act.paused || o.act.time >= d - 1 / 60) { o.act.paused = false; o.act.enabled = true; o.act.timeScale = 0; o.act.time = d - 1 / 60; }
+        }
       }
       mixer.update(dt);
       postPose(dt, this.ctx);

@@ -37,7 +37,7 @@ export function createCinema({ camera, chars, ui, lib = null }) {
           const pos = a.clone().addScaledVector(f, 1.15).addScaledVector(ab, 0.3).setY(hA + 0.03);
           return { pos, look: head(A, hA), fov: 26 };
         }
-        case 'two': return { pos: mid.clone().addScaledVector(f, 2.5).setY(ey + 0.05), look: mid.clone().setY(ey - 0.15), fov: 38 };
+        case 'two': return { pos: mid.clone().addScaledVector(f, 2.15).setY(ey + 0.32), look: mid.clone().setY(ey - 0.2), fov: 40 };   // a touch high: over the flowers in front of a bench
         case 'wide': return { pos: mid.clone().addScaledVector(f, 5.0).addScaledVector(side, 1.6 * sideSign).setY(ey + 1.0), look: mid.clone().setY(ey - 0.3), fov: 44 };
         case 'crane': return { pos: mid.clone().addScaledVector(f, 8).addScaledVector(side, 3 * sideSign).setY(6.5), look: mid.clone().setY(ey - 0.4), fov: 46, crane: true };
       }
