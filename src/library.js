@@ -4,7 +4,9 @@
 import * as THREE from 'three';
 import { createProps, candleTips, tileWall, tileFloor } from './props.js';
 
-const W = 26, D = 18, H = 9;            // room: x -13..13, z -9..9 (north wall at z = -9)
+const W = 40, D = 30, H = 11;           // room: x -20..20, z -15..15 (north wall at z = -15)
+// the carved stone facing (surf_library_wall) stands this far proud of the wall plane: anything against a wall goes in front of it
+const WR = 0.46, GAL = 5.2;             // wall relief; gallery floor height
 
 function canvasTex(w, h, draw, { repeat = [1, 1], srgb = true } = {}) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -86,7 +88,7 @@ function makeMaterials() {
 }
 
 // ------------------------------------------------------------------ pieces
-const colliders = [];
+const colliders = [], camBlockers = [];   // camBlockers: camera-only boxes (the gallery floor overhead)
 function box(g, w, h, d, mat, x, y, z, { cast = true, receive = true, collide = false } = {}) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
   m.position.set(x, y, z); m.castShadow = cast; m.receiveShadow = receive; g.add(m);
@@ -97,11 +99,11 @@ function box(g, w, h, d, mat, x, y, z, { cast = true, receive = true, collide = 
 const BOOK_COLORS = [0x5b1a17, 0x6e2a1c, 0x1f3a2c, 0x2b4a36, 0x23304f, 0x3b2a1a, 0x7a5a2a, 0x4a1f33, 0x2d2a26, 0x6b4a2b, 0x8a6b3a, 0x1d2b3d];
 let bookGeo;
 let props = null, booksMesh = [];   // detailed models (props.js) and the instanced books they replace
-function shelfUnit(g, x, z, rotY, books, r) {
+function shelfUnit(g, x, z, rotY, books, r, y0 = 0) {
   // a 3 m oak bookcase, 4.6 m tall, back panel, 7 shelves, cornice
-  const u = new THREE.Group(); u.position.set(x, 0, z); u.rotation.y = rotY; g.add(u);
+  const u = new THREE.Group(); u.position.set(x, y0, z); u.rotation.y = rotY; g.add(u);
   const w = 3, h = 4.6, d = 0.55;
-  props.place('library_bookcase', new THREE.Vector3(x, 0, z), { rotY, fit: { w: w + 0.3, h: h + 0.16, d }, fallback: [u, booksMesh] });
+  props.place('library_bookcase', new THREE.Vector3(x, y0, z), { rotY, fit: { w: w + 0.3, h: h + 0.16, d }, fallback: [u, booksMesh] });
   box(u, w, h, 0.05, M.oakDark, 0, h / 2, -d / 2 + 0.025);
   box(u, 0.09, h, d, M.oak, -w / 2, h / 2, 0); box(u, 0.09, h, d, M.oak, w / 2, h / 2, 0);
   box(u, w + 0.3, 0.16, d + 0.12, M.oak, 0, h + 0.08, 0.02);
@@ -123,7 +125,7 @@ function shelfUnit(g, x, z, rotY, books, r) {
   // collider in world XZ
   const c = Math.abs(Math.cos(rotY)), s = Math.abs(Math.sin(rotY));
   const hx = (w / 2) * c + (d / 2) * s, hz = (w / 2) * s + (d / 2) * c;
-  colliders.push({ x0: x - hx, x1: x + hx, z0: z - hz, z1: z + hz, y1: h + 0.16 });
+  if (!y0) colliders.push({ x0: x - hx, x1: x + hx, z0: z - hz, z1: z + hz, y1: h + 0.16 });
 }
 function flushBooks(g, books) {
   bookGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -231,15 +233,15 @@ export function buildLibrary(scene) {
   // floor, ceiling, beams
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), M.floor); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; g.add(floor);
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D), M.oakDark); ceil.rotation.x = Math.PI / 2; ceil.position.y = H; g.add(ceil);
-  for (let x = -12; x <= 12; x += 3) {
+  for (let x = -18; x <= 18; x += 3) {
     const b = box(g, 0.35, 0.5, D, M.oakDark, x, H - 0.25, 0, { cast: false });
     // carved oak beam model, ~3 m lengths end to end (the model's long axis is already Z)
     const n = Math.round(D / 3);
     for (let i = 0; i < n; i++) props.place('library_beam', new THREE.Vector3(x, H - 0.5, -D / 2 + (i + 0.5) * D / n), { rotY: i % 2 ? Math.PI : 0, fit: { w: 0.35, h: 0.5, d: D / n + 0.02 }, castShadow: false, fallback: b });
   }
   // rug runner
-  const rug = new THREE.Mesh(new THREE.PlaneGeometry(3, 14), M.rug); rug.rotation.x = -Math.PI / 2; rug.position.set(0, 0.006, 0.5); rug.receiveShadow = true; g.add(rug);
-  props.place('library_rug', new THREE.Vector3(0, 0.014, 0.5), { fit: { w: 3, d: 14, h: 0.02 }, castShadow: false, fallback: rug });
+  const rug = new THREE.Mesh(new THREE.PlaneGeometry(3, 20), M.rug); rug.rotation.x = -Math.PI / 2; rug.position.set(0, 0.006, 2); rug.receiveShadow = true; g.add(rug);
+  props.place('library_rug', new THREE.Vector3(0, 0.014, 2), { fit: { w: 3, d: 20, h: 0.02 }, castShadow: false, fallback: rug });
   // coffered oak ceiling: square pieces hung upside down (rotX = PI) so the coffers face the room
   { const nx = Math.round(W / 3), nz = Math.round(D / 3), cw = W / nx, cd = D / nz;
     for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++)
@@ -250,12 +252,15 @@ export function buildLibrary(scene) {
   box(g, W + 2 * t, H, t, M.wall, 0, H / 2, D / 2 + t / 2, { collide: true });            // south
   box(g, t, H, D, M.wall, -W / 2 - t / 2, H / 2, 0, { collide: true });                    // west
   box(g, t, H, D, M.wall, W / 2 + t / 2, H / 2, 0, { collide: true });                     // east
-  const winX = [-7.5, -2.5, 2.5, 7.5], winW = 2.0, sill = 1.6, winTop = 7.2, zN = -D / 2 - t / 2;
+  const winX = [-15, -9, -3, 3, 9, 15], winW = 2.2, sill = 1.8, winTop = 8.6, zN = -D / 2 - t / 2;
   box(g, W + 2 * t, sill, t, M.wall, 0, sill / 2, zN, { collide: true });
   box(g, W + 2 * t, H - winTop, t, M.wall, 0, (H + winTop) / 2, zN);
   const edges = [-W / 2 - t, ...winX.flatMap(x => [x - winW / 2, x + winW / 2]), W / 2 + t];
   for (let i = 0; i < edges.length; i += 2) { const a = edges[i], b = edges[i + 1]; box(g, b - a, winTop - sill, t, M.wall, (a + b) / 2, (sill + winTop) / 2, zN); }
   colliders.push({ x0: -W / 2, x1: W / 2, z0: -D / 2 - 1, z1: -D / 2 + 0.05, y1: H });
+  // the stone facing's depth, so nobody walks into the relief
+  colliders.push({ x0: -W / 2, x1: W / 2, z0: D / 2 - WR, z1: D / 2, y1: H }, { x0: -W / 2, x1: -W / 2 + WR, z0: -D / 2, z1: D / 2, y1: H },
+    { x0: W / 2 - WR, x1: W / 2, z0: -D / 2, z1: D / 2, y1: H }, { x0: -W / 2, x1: W / 2, z0: -D / 2, z1: -D / 2 + WR, y1: sill });
   // 3D-generated stone (art/props/surf_library_*.glb) over the inner faces; the boxes stay as backing and colliders
   tileFloor(props, 'surf_library_floor', { x0: -W / 2, x1: W / 2, z0: -D / 2, z1: D / 2, fallback: floor });
   tileWall(props, 'surf_library_wall', { x0: -W / 2, z0: D / 2, x1: W / 2, z1: D / 2, inward: { x: 0, z: -1 }, h: H });
@@ -276,23 +281,51 @@ export function buildLibrary(scene) {
     props.place('library_window', new THREE.Vector3(x, sill - 0.1, -D / 2 - 0.1), { fit: { w: winW + 0.6, h: winTop - sill + 0.5, d: 0.35 }, castShadow: false, fallback: gl });
     // two crossed slabs make a volumetric-looking shaft
     for (const ry of [0, Math.PI / 2]) {
-      const len = 7.5, sh = new THREE.Mesh(new THREE.PlaneGeometry(winW * 0.95, len), shaftMat);
-      sh.position.set(x + 0.6, 3.0, -D / 2 + 2.8); sh.rotation.set(-0.95, ry * 0.25, 0); g.add(sh);
+      const len = 9, sh = new THREE.Mesh(new THREE.PlaneGeometry(winW * 0.95, len), shaftMat);
+      sh.position.set(x + 0.6, 3.6, -D / 2 + 3.2); sh.rotation.set(-0.95, ry * 0.25, 0); g.add(sh);
     }
   }
 
-  // shelves: along east and west walls, plus two aisles of free-standing cases in the back half
-  const books = [];
-  for (const z of [-7.2, -4.0, -0.8, 2.4, 5.6]) { shelfUnit(g, -W / 2 + 0.3, z, Math.PI / 2, books, r); shelfUnit(g, W / 2 - 0.3, z, -Math.PI / 2, books, r); }
-  for (const x of [-9.5, -6.2, 6.2, 9.5]) for (const z of [-5.6, -2.2]) { shelfUnit(g, x, z, 0, books, r); shelfUnit(g, x, z - 0.58, Math.PI, books, r); }
-  for (const x of [-4.5, -1.5, 1.5, 4.5]) shelfUnit(g, x, D / 2 - 0.3, Math.PI, books, r);
+  // shelves. Every case against a wall stands in front of the stone facing (its back WR + 2 cm off the wall plane).
+  const books = [], sd = 0.55, wallX = W / 2 - WR - 0.02 - sd / 2, wallZ = D / 2 - WR - 0.02 - sd / 2;
+  const sideZ = [-12, -8, -4, 0, 4, 8, 12];                                   // 1 m gaps between them for the sconces
+  const southX = [-15, -11.7, -8.4, -5.1, -1.8, 1.8, 5.1, 8.4, 11.7, 15];
+  for (const z of sideZ) { shelfUnit(g, -wallX, z, Math.PI / 2, books, r); shelfUnit(g, wallX, z, -Math.PI / 2, books, r); }
+  for (const x of southX) shelfUnit(g, x, wallZ, Math.PI, books, r);
+  // free-standing stacks: two rows of back-to-back cases each side of a wide central nave, a walk under the windows
+  for (const x of [-14.1, -10.8, -7.5, 7.5, 10.8, 14.1]) for (const z of [-5.6, -9.4]) { shelfUnit(g, x, z, 0, books, r); shelfUnit(g, x, z - 0.58, Math.PI, books, r); }
+  // the gallery: an oak walkway at GAL round the east, west and south walls with a second tier of cases and a rail
+  { const gd = 1.5, slab = 0.22, gx = W / 2 - WR, gz = D / 2 - WR;
+    const runs = [   // [x0, x1, z0, z1] of each walkway slab
+      [-gx, -gx + gd, -D / 2 + WR, gz], [gx - gd, gx, -D / 2 + WR, gz], [-gx + gd, gx - gd, gz - gd, gz]];
+    for (const [x0, x1, z0, z1] of runs) {
+      box(g, x1 - x0, slab, z1 - z0, M.oak, (x0 + x1) / 2, GAL - slab / 2, (z0 + z1) / 2);
+      camBlockers.push({ x0, x1, z0, z1, y0: GAL - slab, y1: GAL });
+    }
+    // fascia and rail on the open edges, brackets under the slab
+    const rail = (x0, z0, x1, z1) => {
+      const L = Math.hypot(x1 - x0, z1 - z0), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, along = Math.abs(x1 - x0) > Math.abs(z1 - z0);
+      const bx = (w, h, y) => box(g, along ? L : w, h, along ? w : L, M.oakDark, cx, y, cz, { cast: false });
+      bx(0.12, 0.32, GAL - 0.16); bx(0.09, 0.07, GAL + 1.0); bx(0.05, 0.04, GAL + 0.55);
+      const n = Math.round(L / 0.45);
+      for (let i = 0; i <= n; i++) { const t = i / n; box(g, 0.05, 1.0, 0.05, M.oakDark, x0 + (x1 - x0) * t, GAL + 0.5, z0 + (z1 - z0) * t, { cast: false }); }
+      const nb = Math.round(L / 2);
+      for (let i = 0; i <= nb; i++) { const t = i / nb; box(g, 0.16, 0.6, 0.16, M.oak, x0 + (x1 - x0) * t, GAL - 0.52, z0 + (z1 - z0) * t, { cast: false }); }
+    };
+    rail(-gx + gd, -D / 2 + WR + 0.05, -gx + gd, gz - gd); rail(gx - gd, -D / 2 + WR + 0.05, gx - gd, gz - gd); rail(-gx + gd, gz - gd, gx - gd, gz - gd);
+    // oak posts carrying the gallery down to the floor at its corners and every other case gap
+    for (const [x, z] of [[-gx + gd, gz - gd], [gx - gd, gz - gd], [-gx + gd, -D / 2 + WR + 0.1], [gx - gd, -D / 2 + WR + 0.1], [-gx + gd, -2], [gx - gd, -2], [-gx + gd, 6], [gx - gd, 6]])
+      box(g, 0.26, GAL - 0.22, 0.26, M.oakDark, x, (GAL - 0.22) / 2, z, { collide: true });
+    for (const z of sideZ) { shelfUnit(g, -wallX, z, Math.PI / 2, books, r, GAL); shelfUnit(g, wallX, z, -Math.PI / 2, books, r, GAL); }
+    for (const x of southX) shelfUnit(g, x, wallZ, Math.PI, books, r, GAL);
+  }
   const nBooks = flushBooks(g, books);
 
   // tables
-  readingTable(g, -3.2, 2.6, flames, r);
-  readingTable(g, 3.2, 2.6, flames, r);
+  const TABLES = [[-3.2, 2.6], [3.2, 2.6], [-10.5, 3.4], [10.5, 3.4], [-10.5, 9.2], [10.5, 9.2]];
+  for (const [x, z] of TABLES) readingTable(g, x, z, flames, r);
   // sconces on the side walls between cases
-  for (const z of [-5.6, -2.4, 0.8, 4.0]) { sconce(g, -W / 2 + 0.05, 2.6, z, Math.PI / 2, flames); sconce(g, W / 2 - 0.05, 2.6, z, -Math.PI / 2, flames); }
+  for (const z of [-10, -6, -2, 2, 6, 10]) { sconce(g, -W / 2 + WR + 0.02, 2.6, z, Math.PI / 2, flames); sconce(g, W / 2 - WR - 0.02, 2.6, z, -Math.PI / 2, flames); }
 
   // flames: one additive sprite each (cheap), lights only for groups (fixed count, no shader recompiles)
   const flameTex = canvasTex(64, 128, (ctx, w, h) => {
@@ -333,38 +366,40 @@ export function buildLibrary(scene) {
   // ---------------- lights
   const lights = [];
   const moon = new THREE.DirectionalLight(0x9db4ff, 2.2);
-  moon.position.set(4, 14, -22); moon.target.position.set(0, 0, 0); moon.castShadow = true;
+  moon.position.set(6, 18, -30); moon.target.position.set(0, 0, 0); moon.castShadow = true;
   moon.shadow.mapSize.set(4096, 4096); moon.shadow.bias = -0.0004; moon.shadow.normalBias = 0.03;
-  const sc = moon.shadow.camera; sc.left = -15; sc.right = 15; sc.top = 14; sc.bottom = -14; sc.near = 1; sc.far = 60;
+  const sc = moon.shadow.camera; sc.left = -24; sc.right = 24; sc.top = 22; sc.bottom = -22; sc.far = 80; sc.near = 1; sc.far = 60;
   g.add(moon, moon.target);
   const hemi = new THREE.HemisphereLight(0x3a4466, 0x2a1a10, 0.35); g.add(hemi);
   const warm = (x, y, z, i, d) => { const l = new THREE.PointLight(0xffa458, i, d, 2); l.position.set(x, y, z); g.add(l); lights.push({ l, base: i, ph: Math.random() * 10 }); return l; };
-  for (const x of [-3.2, 3.2]) for (const dx of [-1.4, 1.4]) warm(x + dx, 1.45, 2.6, 2.6, 7);
-  warm(-W / 2 + 0.6, 2.75, -1, 3.0, 9); warm(W / 2 - 0.6, 2.75, -1, 3.0, 9);
+  for (const [x, z] of TABLES.slice(0, 2)) for (const dx of [-1.4, 1.4]) warm(x + dx, 1.45, z, 2.6, 7);
+  for (const [x, z] of TABLES.slice(2)) warm(x, 1.45, z, 3.2, 8);
+  for (const z of [-6, 2, 10]) { warm(-W / 2 + 1.2, 2.75, z, 3.0, 9); warm(W / 2 - 1.2, 2.75, z, 3.0, 9); }
+  warm(0, GAL + 1.6, D / 2 - 1.6, 2.2, 12);   // a lantern over the south gallery
   // one shadow-casting warm key over the tables so the characters ground themselves
   const key = new THREE.SpotLight(0xffb46a, 22, 16, 0.75, 0.6, 2);
   key.position.set(0, 6.5, 4.5); key.target.position.set(0, 0, 1.6); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0005;
   g.add(key, key.target);
 
   // ---------------- dust motes (drift, brighter inside the moon shafts)
-  const N = 2200, pos = new Float32Array(N * 3), seed = new Float32Array(N);
+  const N = 4200, pos = new Float32Array(N * 3), seed = new Float32Array(N);
   for (let i = 0; i < N; i++) { pos[i * 3] = (r() - 0.5) * W; pos[i * 3 + 1] = r() * 6; pos[i * 3 + 2] = (r() - 0.5) * D; seed[i] = r(); }
   const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); dg.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
   const dust = new THREE.Points(dg, new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     uniforms: { uTime: { value: 0 }, uWin: { value: winX.map(x => x + 0.6) } },
-    vertexShader: `attribute float seed; uniform float uTime; uniform float uWin[4]; varying float vA;
+    vertexShader: `attribute float seed; uniform float uTime; uniform float uWin[6]; varying float vA;
       void main(){ vec3 p = position;
         p.x += sin(uTime*0.07 + seed*40.0)*0.6; p.y = mod(p.y + uTime*0.03*(0.3+seed), 6.0); p.z += cos(uTime*0.05 + seed*30.0)*0.6;
-        float shaft = 0.0; for(int i=0;i<4;i++){ float zx = p.z + 9.0 - 2.8; float cx = uWin[i] + 0.0; float along = clamp((p.z + 9.0)/7.0, 0.0, 1.0);
-          shaft = max(shaft, smoothstep(1.2, 0.3, abs(p.x - cx)) * smoothstep(7.0, 2.0, p.z + 9.0) ); }
+        float shaft = 0.0; for(int i=0;i<6;i++){ float cx = uWin[i];
+          shaft = max(shaft, smoothstep(1.2, 0.3, abs(p.x - cx)) * smoothstep(8.0, 2.0, p.z + ${(D / 2).toFixed(1)}) ); }
         vA = (0.12 + 0.88*shaft) * (0.4 + 0.6*fract(seed*13.0));
         vec4 mv = modelViewMatrix * vec4(p,1.0); gl_PointSize = (1.6 + 2.0*seed) * (300.0 / -mv.z) * 0.02; gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `varying float vA; void main(){ float d = length(gl_PointCoord-0.5); if(d>0.5) discard; gl_FragColor = vec4(0.85,0.88,1.0, vA*(1.0-d*2.0)); }`,
   }));
   g.add(dust);
 
-  scene.fog = new THREE.FogExp2(0x0d0b10, 0.035);
+  scene.fog = new THREE.FogExp2(0x0d0b10, 0.026);
 
   // moods: night (default), boss (candles gutter, violet moon), dawn (golden light floods through the windows)
   const MOODS = {
@@ -377,22 +412,27 @@ export function buildLibrary(scene) {
 
   console.info(`[library] ${nBooks} books, ${flames.length} candles, ${colliders.length} colliders`);
   return {
-    colliders,
-    bounds: { x0: -W / 2 + 0.3, x1: W / 2 - 0.3, z0: -D / 2 + 0.3, z1: D / 2 - 0.3 },
+    colliders, camBlockers,
+    bounds: { x0: -W / 2 + WR + 0.1, x1: W / 2 - WR - 0.1, z0: -D / 2 + WR + 0.1, z1: D / 2 - WR - 0.1 },
     spawn: new THREE.Vector3(0, 0, 6.5),
-    tables: [new THREE.Vector3(-3.2, 0, 2.6), new THREE.Vector3(3.2, 0, 2.6)],
+    tables: TABLES.map(([x, z]) => new THREE.Vector3(x, 0, z)),
     setMood(name, seconds = 2) { target = MOODS[name]; rate = 1 / Math.max(0.1, seconds); },
     // late-night readers (crowd.js): they bolt for the corners or cower when the wyrm rises
     npc: {
       agents: [
-        { kind: 'npc_student_a', mode: 'read', at: new THREE.Vector3(-7.8, 0, -4.1), face: Math.PI },
-        { kind: 'npc_student_d', mode: 'read', at: new THREE.Vector3(8.1, 0, -4.0), face: Math.PI },
-        { kind: 'npc_student_c', mode: 'read', at: new THREE.Vector3(-11.4, 0, 0.8), face: -Math.PI / 2 },
-        { kind: 'npc_student_b', mode: 'read', at: new THREE.Vector3(11.4, 0, 4.2), face: Math.PI / 2 },
-        { kind: 'npc_student_d', mode: 'chat', at: new THREE.Vector3(-6.6, 0, 6.9), partner: 5 },
-        { kind: 'npc_student_a', mode: 'chat', at: new THREE.Vector3(-6.0, 0, 7.5), partner: 4 },
+        { kind: 'npc_student_a', mode: 'read', at: new THREE.Vector3(-9.2, 0, -4.1), face: Math.PI },
+        { kind: 'npc_student_d', mode: 'read', at: new THREE.Vector3(10.9, 0, -4.0), face: Math.PI },
+        { kind: 'npc_student_c', mode: 'read', at: new THREE.Vector3(-17.6, 0, 0.2), face: -Math.PI / 2 },
+        { kind: 'npc_student_b', mode: 'read', at: new THREE.Vector3(17.6, 0, 4.2), face: Math.PI / 2 },
+        { kind: 'npc_student_d', mode: 'chat', at: new THREE.Vector3(-6.6, 0, 8.9), partner: 5 },
+        { kind: 'npc_student_a', mode: 'chat', at: new THREE.Vector3(-6.0, 0, 9.5), partner: 4 },
+        { kind: 'npc_student_b', mode: 'read', at: new THREE.Vector3(-13.0, 0, -7.6), face: Math.PI },
+        { kind: 'npc_student_c', mode: 'read', at: new THREE.Vector3(8.0, 0, -7.6), face: Math.PI },
+        { kind: 'npc_student_a', mode: 'read', at: new THREE.Vector3(4.8, 0, 13.0), face: 0 },
+        { kind: 'npc_student_d', mode: 'chat', at: new THREE.Vector3(14.2, 0, 12.0), partner: 10 },
+        { kind: 'npc_student_c', mode: 'chat', at: new THREE.Vector3(14.8, 0, 11.4), partner: 9 },
       ],
-      exits: [new THREE.Vector3(-12.2, 0, 8.2), new THREE.Vector3(12.2, 0, 8.2)],
+      exits: [new THREE.Vector3(-17.5, 0, 12.5), new THREE.Vector3(17.5, 0, 12.5)],
     },
     update(time, dt = 1 / 60) {
       const k = 1 - Math.exp(-dt * rate * 3);
