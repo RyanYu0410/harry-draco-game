@@ -288,14 +288,17 @@ export async function loadCharacter(url, { idle = ['idle_calm', 'look_around'], 
     // pitch (radians, + = pointing up) of a bone's rest-forward axis in the current pose
     const pitchOf = n => { const b = bone(n); if (!b || !restFwd[n]) return 0; const f = restFwd[n].clone().applyQuaternion(b.getWorldQuaternion(new THREE.Quaternion())); return Math.asin(THREE.MathUtils.clamp(f.y, -1, 1)); };
     // waist then chest: level a backward lean (only the part beyond ~3-4 degrees, so natural posture stays)
-    const waistUp = pitchOf('Spine1');
+    // a held pose (sitting) keeps its own attitude: correcting it against itself every frame made the head swing
+    // to and fro by up to 50 degrees, so only the look-at (eased) and breathing apply on top of it
+    const held = !!oneShot?.hold;
+    const waistUp = held ? 0 : pitchOf('Spine1');
     if (spine && waistUp > 0.05) { turnWorld(spine, right, (waistUp - 0.05) * (1 - keep)); model.updateMatrixWorld(true); }
-    const chestUp = pitchOf('Spine2');
+    const chestUp = held ? 0 : pitchOf('Spine2');
     if (spine2 && chestUp > 0.07) turnWorld(spine2, right, (chestUp - 0.07) * (1 - keep));
     turnWorld(neck, UPv, live.yaw * 0.4); turnWorld(neck, right, -live.pitch * 0.35);
     model.updateMatrixWorld(true);
     // head: level the face (look-at pitch is added on top), keep a fraction of the clip's own up/down
-    const faceUp = pitchOf('Head');
+    const faceUp = held ? 0 : pitchOf('Head');
     const headFix = faceUp * (1 - keep);
     turnWorld(headB, UPv, live.yaw * 0.6); turnWorld(headB, right, headFix - (live.pitch * 0.65 + nod)); turnWorld(headB, fwd, tilt);
   }
