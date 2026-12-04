@@ -77,7 +77,10 @@ async function loadKind(url) {
   try {
     const g = await loader.loadAsync(url);
     fixNeutralWeights(g.scene);
-    g.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; o.material.envMapIntensity = 0.5; } });
+    g.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; o.material.envMapIntensity = 0.5;
+      // the villagers' textures came from Tripo's retopology texture pass: its normal map is broken into hundreds of tiny
+      // UV islands whose tangent frames don't match the rebuilt mesh, which showed as dark blotches on faces and clothes
+      if (/villager/.test(url) && o.material.normalMap) { o.material.normalMap = null; o.material.needsUpdate = true; } } });
     setupSkin({ model: g.scene }, { height: 1.7 });   // the same skin shading and micro detail as the heroes (shared by every clone)
     const clips = {}, speeds = {};
     let hipsRest = null; g.scene.traverse(o => { if (!hipsRest && o.isBone && /Hips$/.test(o.name)) hipsRest = o.position.clone(); });
@@ -103,10 +106,11 @@ async function loadKind(url) {
   } catch { return null; }
 }
 
-export async function createCrowd(scene, lib, { kinds = ['npc_student_a', 'npc_student_b', 'npc_student_c', 'npc_student_d'], art = 'art/characters/' } = {}) {
+export async function createCrowd(scene, lib, { kinds = null, art = 'art/characters/' } = {}) {
   const plan = lib.npc;   // { agents: [{ kind, mode, at, face?, path? }], exits: [Vector3] }
   const agents = [];
   if (!plan?.agents?.length) return { agents, update() {}, react() {}, bodies: () => [] };
+  kinds ??= [...new Set(plan.agents.map(a => a.kind))];   // only the models this level uses (students, villagers)
   const loaded = {};
   await Promise.all(kinds.map(async k => { loaded[k] = await loadKind(`${art}${k}.glb`); }));
   const avail = kinds.filter(k => loaded[k]);

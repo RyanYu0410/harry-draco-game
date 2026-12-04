@@ -430,15 +430,14 @@ export function buildCottage(scene) {
     wandProps, mugs, canSpot, canProp, handProp,
     bench: { pos: new THREE.Vector3(11, 0, 4.65), rotY: Math.PI },   // seat centre on the floor, facing -Z
     bounds: { x0: GARDEN.x0 + 0.4, x1: GARDEN.x1 - 0.4, z0: LANE_Z - 1.8, z1: GARDEN.z1 - 0.4 },   // through the gate as far as the lane
-    // villagers on the lane: walkers going to and fro, a pair chatting on the far verge, a neighbour by the gate
+    // villagers on the lane (npc_villager_a..d: grey-bearded man in a flat cap, woman in a camel coat, younger man in a
+    // gilet and wellies, elderly woman in a cardigan): one walking the lane, one coming down from the village, a neighbour by the gate, one on the far verge
     npc: {
       agents: [
-        { kind: 'npc_student_a', mode: 'wander', at: new THREE.Vector3(-4, 0, LANE_Z + 0.6), path: [new THREE.Vector3(17, 0, LANE_Z - 0.4), new THREE.Vector3(-6, 0, LANE_Z + 0.6), new THREE.Vector3(-12, 0, LANE_Z + 0.4), new THREE.Vector3(-6, 0, LANE_Z + 0.6)] },
-        { kind: 'npc_student_c', mode: 'wander', at: new THREE.Vector3(14, 0, LANE_Z - 0.9), path: [new THREE.Vector3(-10, 0, LANE_Z - 0.8), new THREE.Vector3(20, 0, LANE_Z - 1.2)] },
-        { kind: 'npc_student_b', mode: 'wander', at: new THREE.Vector3(10.5, 0, -16), path: [new THREE.Vector3(10.6, 0, -24), new THREE.Vector3(10.2, 0, LANE_Z - 0.6), new THREE.Vector3(1, 0, LANE_Z + 0.2), new THREE.Vector3(10.2, 0, LANE_Z - 0.6)] },
-        { kind: 'npc_student_d', mode: 'chat', at: new THREE.Vector3(2.2, 0, LANE_Z - 2.1), partner: 4 },
-        { kind: 'npc_student_a', mode: 'chat', at: new THREE.Vector3(3.0, 0, LANE_Z - 2.5), partner: 3 },
-        { kind: 'npc_student_c', mode: 'chat', at: new THREE.Vector3(GATE.x + 1.2, 0, GARDEN.z0 - 1.3), face: 0 },
+        { kind: 'npc_villager_a', mode: 'wander', at: new THREE.Vector3(-4, 0, LANE_Z + 0.6), path: [new THREE.Vector3(17, 0, LANE_Z - 0.4), new THREE.Vector3(-6, 0, LANE_Z + 0.6), new THREE.Vector3(-12, 0, LANE_Z + 0.4), new THREE.Vector3(-6, 0, LANE_Z + 0.6)] },
+        { kind: 'npc_villager_b', mode: 'wander', at: new THREE.Vector3(10.5, 0, -16), path: [new THREE.Vector3(10.6, 0, -24), new THREE.Vector3(10.2, 0, LANE_Z - 0.6), new THREE.Vector3(-2, 0, LANE_Z - 0.9), new THREE.Vector3(10.2, 0, LANE_Z - 0.6)] },
+        { kind: 'npc_villager_c', mode: 'chat', at: new THREE.Vector3(GATE.x + 1.2, 0, GARDEN.z0 - 1.3), face: 0 },
+        { kind: 'npc_villager_d', mode: 'chat', at: new THREE.Vector3(2.6, 0, LANE_Z - 2.3), face: Math.PI * 0.1 },
       ],
       exits: [new THREE.Vector3(-20, 0, LANE_Z), new THREE.Vector3(24, 0, LANE_Z - 3)],
     },
