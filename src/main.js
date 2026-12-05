@@ -229,7 +229,7 @@ draco.root.position.copy(lib.dracoSpawn ?? new THREE.Vector3(1.2, 0, 4.7)); drac
 // title card: wait for the voice lines and one click / key (browsers only allow sound after a user gesture)
 await voice.ready;
 if (!Q.has('auto')) {
-  $('loading').innerHTML = `<div style="text-align:center">${$('loading').textContent}<div style="margin-top:18px;font-size:11px;letter-spacing:.25em;opacity:.7">CLICK OR PRESS ANY KEY TO BEGIN &nbsp;路&nbsp; SOUND ON</div></div>`;
+  $('loading').innerHTML = `<div style="text-align:center">${$('loading').textContent}<div style="margin-top:18px;font-size:11px;letter-spacing:.25em;opacity:.7">CLICK OR PRESS ANY KEY TO BEGIN &nbsp;·&nbsp; SOUND ON</div></div>`;
   await new Promise(res => {
     const go = e => { e.stopPropagation(); removeEventListener('pointerdown', go, true); removeEventListener('keydown', go, true); res(); };
     addEventListener('pointerdown', go, true); addEventListener('keydown', go, true);
