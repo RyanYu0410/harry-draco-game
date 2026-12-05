@@ -263,7 +263,9 @@ export function setupEyes(character) {
         const side = new THREE.Vector3().crossVectors(up, f).normalize(), upL = new THREE.Vector3().crossVectors(f, side).normalize();
         let yaw = Math.atan2(d.dot(side), d.dot(f)), pitch = Math.asin(THREE.MathUtils.clamp(d.dot(upL), -1, 1));
         // (a wider swing pushes the corneal bulge out past the lid corners; beyond this the head does the turning)
-        yaw = THREE.MathUtils.clamp(yaw + sacc.x, -0.36, 0.36); pitch = THREE.MathUtils.clamp(pitch + sacc.y, -0.28, 0.22);
+        // the glance is added after the clamp: a target far round (a seated partner) used to pin both eyes at the
+        // limit, where the saccades were clipped away and the eyes stared, stiff
+        yaw = THREE.MathUtils.clamp(yaw, -0.3, 0.3) + sacc.x * 0.6; pitch = THREE.MathUtils.clamp(pitch, -0.24, 0.17) + sacc.y * 0.7;
         r.yaw = r.yaw === undefined ? yaw : r.yaw + (yaw - r.yaw) * (1 - Math.exp(-dt * 28));   // saccade speed
         r.pitch = r.pitch === undefined ? pitch : r.pitch + (pitch - r.pitch) * (1 - Math.exp(-dt * 28));
         const want = f.clone().applyAxisAngle(upL, r.yaw).applyAxisAngle(side, -r.pitch);

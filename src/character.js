@@ -143,10 +143,11 @@ export async function loadCharacter(url, { idle = ['idle_calm', 'look_around'], 
   // the bind pose faces +Z, level: remember which local axis of the head / chest bones points "forward" there,
   // so the living layer can measure where the face and chest really point in any clip pose
   model.updateMatrixWorld(true);
-  const restFwd = {};
+  const restFwd = {}, restSide = {};
   for (const n of ['Head', 'Spine2', 'Spine1']) {
     const b = model.getObjectByName('mixamorig' + n);
     if (b) restFwd[n] = new THREE.Vector3(0, 0, 1).applyQuaternion(b.getWorldQuaternion(new THREE.Quaternion()).invert());
+    if (b) restSide[n] = new THREE.Vector3(1, 0, 0).applyQuaternion(b.getWorldQuaternion(new THREE.Quaternion()).invert());
   }
   const hipsRest = model.getObjectByName('mixamorigHips')?.position.clone() ?? null;
   const inPlace = c => makeInPlace(c, hipsRest);
@@ -295,13 +296,29 @@ export async function loadCharacter(url, { idle = ['idle_calm', 'look_around'], 
     if (spine && waistUp > 0.05) { turnWorld(spine, right, (waistUp - 0.05) * (1 - keep)); model.updateMatrixWorld(true); }
     const chestUp = pitchOf('Spine2');
     if (spine2 && chestUp > 0.07) turnWorld(spine2, right, (chestUp - 0.07) * (1 - keep));
-    if (oneShot?.hold && spine2) { turnWorld(spine2, UPv, live.yaw * 0.25); model.updateMatrixWorld(true); }   // turn the shoulders a little toward them
-    turnWorld(neck, UPv, live.yaw * 0.4); turnWorld(neck, right, -live.pitch * 0.35);
+    // the turn toward the look target is shared out so the parts add up to it once: seated, the shoulders take a
+    // quarter (it used to come to 125%, past the person they were looking at)
+    const held = !!oneShot?.hold, ys = held ? 0.25 : 0, yn = held ? 0.35 : 0.4, yh = held ? 0.4 : 0.6;
+    if (held && spine2) { turnWorld(spine2, UPv, live.yaw * ys); model.updateMatrixWorld(true); }   // turn the shoulders a little toward them
+    // nods and tilts go about the turned head's own axes: about the body's, with the head turned ~90 degrees to a
+    // seated partner, every up/down correction became a sideways tilt (the head lay over ~20 degrees, and lurched)
+    let turned = live.yaw * ys;
+    turnWorld(neck, UPv, live.yaw * yn); turned += live.yaw * yn;
+    turnWorld(neck, right.clone().applyAxisAngle(UPv, turned), -live.pitch * 0.35);
     model.updateMatrixWorld(true);
     // head: level the face (look-at pitch is added on top), keep a fraction of the clip's own up/down
     const faceUp = pitchOf('Head');
     const headFix = faceUp * (1 - keep);
-    turnWorld(headB, UPv, live.yaw * 0.6); turnWorld(headB, right, headFix - (live.pitch * 0.65 + nod)); turnWorld(headB, fwd, tilt);
+    turnWorld(headB, UPv, live.yaw * yh); turned += live.yaw * yh;
+    turnWorld(headB, right.clone().applyAxisAngle(UPv, turned), headFix - (live.pitch * 0.65 + nod));
+    turnWorld(headB, fwd.clone().applyAxisAngle(UPv, turned), tilt);
+    // seated, the sitting clips also lay the head over to one side (~15 degrees): bring most of that back to level
+    if (held && restSide.Head) {
+      model.updateMatrixWorld(true);
+      const sd = restSide.Head.clone().applyQuaternion(headB.getWorldQuaternion(new THREE.Quaternion()));
+      const flat = sd.clone().setY(0); const ax = new THREE.Vector3().crossVectors(sd, flat);
+      if (flat.lengthSq() > 1e-6 && ax.lengthSq() > 1e-10) turnWorld(headB, ax.normalize(), Math.abs(Math.asin(THREE.MathUtils.clamp(sd.y, -1, 1))) * 0.8);   // (the axis turns the side toward level)
+    }
   }
   const wp_ = o => o.getWorldPosition(new THREE.Vector3());
 

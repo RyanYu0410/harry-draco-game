@@ -554,11 +554,12 @@ function frame() {
   const toGoal = wp.clone().sub(dp).setY(0);
   // last resort: still no closer after 4 s (boxed in, or the goal itself unreachable) -> step to the goal's nearest
   // free spot, so a scene waiting for her to arrive always goes on
-  if (dFollow.stuck > 4) {
+  if (dFollow.stuck > 4 && !story.seatD) {
     const route = nav.path(dp, dracoAI.goal), to = route[route.length - 1];
     dp.set(to.x, dp.y, to.z); dFollow.reset(); console.info('[nav] Draco was stuck; moved to', to.x.toFixed(2), to.z.toFixed(2));
   }
   dSpeed += (dWant - dSpeed) * (1 - Math.exp(-dt * 4));
+  if (story.seatD) dSpeed = 0;   // seated: no gliding on with the walk she sat down from (it slid her off the bench)
   const faceTarget = dc.t >= 0 ? dc.aim().clone().sub(dp).setY(0) : dSpeed > 0.15 ? toGoal : npcInterest?.turn ? npcInterest.ag.root.position.clone().sub(dp).setY(0) :(dracoAI.mode === 'fight' && wyrm.S.alive ? wyrm.S.headPos.clone().sub(dp).setY(0) : hp.clone().sub(dp).setY(0));
   // standing and needing to face somewhere well off to the side, she turns with steps (the turn clips) instead of
   // pivoting on her heels; the root turns at the clip's pace

@@ -353,7 +353,7 @@ export function buildCottage(scene) {
   // bench
   const benchParts = [box(1.6, 0.06, 0.45, oak, 11, 0.45, 4.6, { collide: true }), box(1.6, 0.4, 0.05, oak, 11, 0.7, 4.85)];
   for (const dx of [-0.7, 0.7]) benchParts.push(box(0.07, 0.45, 0.4, darkOak, 11 + dx, 0.22, 4.6));
-  props.place('cottage_bench', new THREE.Vector3(11, 0, 4.65), { rotY: Math.PI, fit: { w: 1.7 }, fallback: benchParts });
+  props.place('cottage_bench', new THREE.Vector3(11, 0, 4.65), { rotY: Math.PI, fit: { w: 1.38 }, fallback: benchParts });   // (1.38 m wide puts the seat at a usual 0.44 m, the height the sitting clips were made for)
 
   // flower beds: real cottage-garden flowers (art/props/garden_flowers.glb) in round beds. Watering one darkens the
   // soil (a wet patch fading in) and the flowers lift a little.

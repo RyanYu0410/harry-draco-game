@@ -222,7 +222,7 @@ export function createCottageStory(g) {
       ui.objective('Sit with Draco'); ui.mark(lib.bench.pos.clone().setY(1.2));
       drop(hCan); drop(dCan); hCan = dCan = null;
       lines([['Draco', 'That\'s the lot. Come and sit, before your tea\'s stone cold.', 3.4]]);
-      const seat = lib.bench.pos.clone().add(new THREE.Vector3(0.38, 0, -0.18));
+      const seat = lib.bench.pos.clone().add(new THREE.Vector3(0.33, 0, 0.1));
       dracoAI.mode = 'goto'; dracoAI.goal.copy(seat);
       dracoTask = { sit: seat };
     },
@@ -234,7 +234,7 @@ export function createCottageStory(g) {
         draco.root.position.copy(dracoTask.sit); draco.root.rotation.y = lib.bench.rotY;
         draco.gesture('sit_talk_a', { hold: true, loop: true });
       }
-      const seatH = lib.bench.pos.clone().add(new THREE.Vector3(-0.38, 0, -0.18));
+      const seatH = lib.bench.pos.clone().add(new THREE.Vector3(-0.33, 0, 0.1));
       harry.root.position.copy(seatH); harry.root.rotation.y = lib.bench.rotY;
       harry.gesture('sit_down_a', { hold: true });
       setTimeout(() => harry.gesture('sit_talk_a', { hold: true, loop: true }), 3200);

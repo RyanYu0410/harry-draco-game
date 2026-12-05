@@ -99,7 +99,7 @@ export function createFace(model) {
         if (blinkPhase >= 1) {
           blink = 0; blinkPhase = doubleBlink ? -0.001 : -1;
           if (doubleBlink) { doubleBlink = false; blinkT = 0.12; blinkPhase = -1; }
-          else blinkT = (ctx.speaking ? 1.6 : 2.6) + Math.random() * 3.2;
+          else blinkT = (ctx.speaking ? 1.1 : 1.7) + Math.random() * 2.6;   // people blink every 2-4 s
         }
       }
       // relaxed lids: the upper lid rests just over the top of the iris (open fully it reads as a stare)

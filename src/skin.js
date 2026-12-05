@@ -118,6 +118,9 @@ export function setupSkin(character, { height = 1.7 } = {}) {
             float m = step( sc.g, sc.r ) * step( sc.b, sc.g + 0.02 ) * smoothstep( 0.2, 0.3, sat ) * ( 1.0 - smoothstep( 0.6, 0.72, sat ) )
                     * smoothstep( 0.12, 0.22, hue ) * ( 1.0 - smoothstep( 0.5, 0.62, hue ) ) * smoothstep( 0.18, 0.3, mx );
             skinMaskG = max( m, uAllSkin );
+            // the Face is double-sided: where the lip corners part, the inside of the cheek showed through lit, as
+            // pale flecks. Its inside reads as the mouth's shadow instead.
+            if ( uAllSkin > 0.5 && !gl_FrontFacing ) diffuseColor.rgb *= 0.08;
           }`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           roughnessFactor = mix( roughnessFactor, 0.46, skinMaskG * 0.75 );
